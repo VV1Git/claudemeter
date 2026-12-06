@@ -48,6 +48,7 @@ private struct MenuBarLabel: View {
     let model: AppModel
 
     @AppStorage(Prefs.menuBarFormat) private var formatRaw = Prefs.Default.menuBarFormat.rawValue
+    @AppStorage(Prefs.menuBarSource) private var sourceRaw = Prefs.Default.menuBarSource.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @State private var now = Date()
 
@@ -65,16 +66,15 @@ private struct MenuBarLabel: View {
         // instead of just redrawing it.
         _ = colorScheme
 
-        // The 5-hour window on plans that have one; the weekly window on Claude Ultra, which
-        // stopped reporting a 5-hour window on 30 October 2026.
-        let kind = model.menuBarKind
-        let window = model.menuBarWindow
-        let projection = model.menuBarProjection
+        // Automatic is the 5-hour window on plans that have one and the weekly window on Claude
+        // Ultra, which stopped reporting a 5-hour window on 30 October 2026. Settings can pin it
+        // to the weekly window or to a per-model limit such as Fable's.
+        let reading = model.menuBarReading(for: MenuBarSource(rawValue: sourceRaw))
         let text = MenuBarLabelText.text(
             format: format,
-            percent: window?.utilization,
-            projectedAtReset: projection?.projectedAtReset,
-            resetsAt: window?.resetsAt,
+            percent: reading.percent,
+            projectedAtReset: reading.projectedAtReset,
+            resetsAt: reading.resetsAt,
             now: now
         )
 
@@ -84,11 +84,11 @@ private struct MenuBarLabel: View {
             // follows — a sibling badge was simply never drawn, which is the sort of thing only a
             // screenshot tells you.
             Image(nsImage: MenuBarIcon.image(
-                percent: window?.utilization,
-                severity: model.snapshot?.severity(for: kind) ?? .normal,
-                showsCapDot: projection?.willCapEarly ?? false,
+                percent: reading.percent,
+                severity: reading.severity,
+                showsCapDot: reading.willCapEarly,
                 badge: status?.symbol,
-                kind: kind
+                label: reading.label
             ))
             .renderingMode(.original)
             .accessibilityLabel(Text(status?.description ?? "Claude usage"))

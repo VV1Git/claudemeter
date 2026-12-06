@@ -186,6 +186,22 @@ struct LimitsClientTests {
         #expect(snapshot.hasSessionLimit)
     }
 
+    /// The menu bar's per-model option looks a cap up by the name the API gives it.
+    @Test func scopedWeeklyLimitIsFoundByNameIgnoringCase() throws {
+        let snapshot = try Self.sparseSnapshot()
+        #expect(snapshot.scopedWeeklyLimit(named: "opus")?.percent == 41.25)
+        #expect(snapshot.scopedWeeklyLimit(named: "Fable") == nil)
+    }
+
+    @Test func menuBarSourceRoundTripsThroughItsStoredString() {
+        for source in [MenuBarSource.automatic, .weekly, .model("Fable")] {
+            #expect(MenuBarSource(rawValue: source.rawValue) == source)
+        }
+        // Unreadable or empty values fall back rather than naming a source that does not exist.
+        #expect(MenuBarSource(rawValue: "model:") == .automatic)
+        #expect(MenuBarSource(rawValue: "something-newer") == .automatic)
+    }
+
     @Test func sparseCaptureDecodesWithoutThrowing() throws {
         let fetchedAt = Date(timeIntervalSince1970: 1_768_700_000)
         let snapshot = try Self.sparseSnapshot(fetchedAt: fetchedAt)

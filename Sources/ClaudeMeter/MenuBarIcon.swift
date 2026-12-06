@@ -25,7 +25,7 @@ public enum MenuBarIcon {
     /// Symbol name drawn to the right of the ring, for a reading that has stopped being live.
     public static func image(
         percent: Double?, severity: Severity, showsCapDot: Bool, badge: String? = nil,
-        kind: WindowKind = .fiveHour
+        label: String = WindowKind.fiveHour.longLabel
     ) -> NSImage {
         let key = Key(
             percent: percent.map { Int(min(100, max(0, $0)).rounded()) },
@@ -35,7 +35,7 @@ public enum MenuBarIcon {
             scale: rasterScale,
             accent: accentComponents,
             badge: badge,
-            kind: kind
+            label: label
         )
         if let cached = cache[key] { return cached }
         let rendered = render(key)
@@ -64,7 +64,8 @@ public enum MenuBarIcon {
         /// Part of the key because it changes the bitmap's *width*, not just its pixels — a cached
         /// ring reused for a badged state would be the wrong size as well as the wrong picture.
         let badge: String?
-        let kind: WindowKind
+        /// Only the accessibility description reads it, but that is baked into the image too.
+        let label: String
     }
 
     /// A rasterised image cannot re-resolve semantic colours when the appearance flips, so the
@@ -121,7 +122,7 @@ public enum MenuBarIcon {
     private static func accessibilityDescription(for key: Key) -> String {
         guard let percent = key.percent else { return "Claude usage unavailable" }
         let pace = key.capDot ? ", on pace to run out before it resets" : ""
-        return "Claude \(key.kind.longLabel) usage \(percent) percent\(pace)"
+        return "Claude \(key.label) usage \(percent) percent\(pace)"
     }
 }
 

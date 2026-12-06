@@ -11,6 +11,8 @@ import UsageCore
 public enum Prefs {
     /// `MenuBarFormat.rawValue`. Default `.percentAndPace`.
     public static let menuBarFormat = "menuBarFormat"
+    /// `MenuBarSource.rawValue`. Default `.automatic`.
+    public static let menuBarSource = "menuBarSource"
     /// `Int` minutes of idle time that ends an active stretch. Default 10.
     public static let activeGapMinutes = "activeGapMinutes"
     /// `Bool`. Default false, so a default install never asks for notification permission.
@@ -102,6 +104,7 @@ public enum Prefs {
     /// identical to the model's.
     public enum Default {
         public static let menuBarFormat: MenuBarFormat = .percentAndPace
+        public static let menuBarSource: MenuBarSource = .automatic
         public static let activeGapMinutes = 10
         public static let notificationsEnabled = false
         public static let notifyThresholdPercent = 90
@@ -180,6 +183,7 @@ public enum Prefs {
     public static func registerDefaults(in defaults: UserDefaults = .standard) {
         defaults.register(defaults: [
             menuBarFormat: Default.menuBarFormat.rawValue,
+            menuBarSource: Default.menuBarSource.rawValue,
             activeGapMinutes: Default.activeGapMinutes,
             notificationsEnabled: Default.notificationsEnabled,
             notifyThresholdPercent: Default.notifyThresholdPercent,

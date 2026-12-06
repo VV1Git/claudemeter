@@ -283,6 +283,39 @@ import UsageCore
         kind == .fiveHour ? fiveHourProjection : sevenDayProjection
     }
 
+    /// Everything the menu bar item draws, for whichever limit it has been told to follow.
+    public struct MenuBarReading {
+        /// How the limit is named aloud: "5-hour", "Weekly", "Fable weekly".
+        public let label: String
+        public let percent: Double?
+        public let resetsAt: Date?
+        public let projectedAtReset: Double?
+        public let severity: Severity
+        public let willCapEarly: Bool
+    }
+
+    /// The reading for a chosen source. A per-model limit the latest reading does not carry —
+    /// before the first poll, or after Anthropic drops the cap — falls back to the automatic
+    /// choice rather than leaving the menu bar on an em dash.
+    public func menuBarReading(for source: MenuBarSource) -> MenuBarReading {
+        if case .model(let name) = source, let limit = snapshot?.scopedWeeklyLimit(named: name) {
+            // A per-model cap has no top-level window and so no projection: it shows its
+            // percentage and reset, and the pace format degrades to the percentage alone.
+            return MenuBarReading(
+                label: "\(limit.scopeLabel ?? name) weekly", percent: limit.percent,
+                resetsAt: limit.resetsAt, projectedAtReset: nil, severity: limit.severity,
+                willCapEarly: false)
+        }
+        let kind: WindowKind = source == .weekly ? .sevenDay : menuBarKind
+        let projection = projection(for: kind)
+        return MenuBarReading(
+            label: kind.longLabel, percent: snapshot?.window(for: kind)?.utilization,
+            resetsAt: snapshot?.window(for: kind)?.resetsAt,
+            projectedAtReset: projection?.projectedAtReset,
+            severity: snapshot?.severity(for: kind) ?? .normal,
+            willCapEarly: projection?.willCapEarly ?? false)
+    }
+
     /// Whether the menu bar ring should carry its cap dot.
     public var showsCapDot: Bool { menuBarProjection?.willCapEarly ?? false }
 

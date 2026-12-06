@@ -477,6 +477,19 @@ struct PanelView: View {
                 projection: liveProjection(model.sevenDayProjection),
                 now: now)
 
+            // Per-model weekly caps, such as Fable's, which count against their own limit as well
+            // as the all-models one above. No projection: the API reports them only in `limits[]`,
+            // with no window to measure a pace from.
+            ForEach(model.snapshot?.scopedWeeklyLimits ?? [], id: \.scopeLabel) { limit in
+                MeterRow(
+                    title: "\(WindowKind.sevenDay.longLabel) · \(limit.scopeLabel ?? "Model")",
+                    percent: limit.percent,
+                    severity: limit.severity,
+                    resetsAt: limit.resetsAt,
+                    projection: nil,
+                    now: now)
+            }
+
             if model.snapshot?.extraUsage?.spendLimitReached == true {
                 Label("Extra usage spend limit reached", systemImage: "creditcard")
                     .font(.caption)

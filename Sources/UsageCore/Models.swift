@@ -514,6 +514,58 @@ public struct EffortUsage: Sendable, Equatable, Identifiable {
 
 // MARK: - Menu bar presentation
 
+/// Which limit the menu bar follows.
+///
+/// Stored as a string rather than a closed set of models, because the per-model weekly caps
+/// arrive from `limits[]` named only by display name — Fable today, perhaps Opus tomorrow — and a
+/// setting that had to be rebuilt for each would lag the API it reads.
+public enum MenuBarSource: Equatable, Hashable, Sendable {
+    /// The 5-hour window where the plan has one, the weekly window where it does not.
+    case automatic
+    /// The all-models weekly window.
+    case weekly
+    /// A per-model weekly limit, by the display name the API gives it (`"Fable"`).
+    case model(String)
+
+    private static let modelPrefix = "model:"
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "weekly": self = .weekly
+        case let raw where raw.hasPrefix(Self.modelPrefix) && raw.count > Self.modelPrefix.count:
+            self = .model(String(raw.dropFirst(Self.modelPrefix.count)))
+        // Anything unreadable, including a value from a newer build, falls back to the default
+        // rather than leaving the menu bar on a source this build cannot name.
+        default: self = .automatic
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .automatic: "automatic"
+        case .weekly: "weekly"
+        case .model(let name): Self.modelPrefix + name
+        }
+    }
+
+    public var settingsLabel: String {
+        switch self {
+        case .automatic: "Automatic   (5-hour, or weekly on plans without one)"
+        case .weekly: "Weekly   (all models)"
+        case .model(let name): "\(name)   (its own weekly limit)"
+        }
+    }
+}
+
+extension UsageSnapshot {
+    /// The per-model weekly limit with this display name, matched without regard to case.
+    public func scopedWeeklyLimit(named name: String) -> RateLimit? {
+        scopedWeeklyLimits.first {
+            $0.scopeLabel?.caseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+}
+
 /// What the always-visible menu bar item renders. All four variants read the same computed
 /// values, so this is a single switch rather than four code paths. The formatting lives in
 /// `UsageCore` (see `MenuBarLabelText`) so it can be tested without SwiftUI.

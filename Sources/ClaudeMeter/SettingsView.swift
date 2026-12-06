@@ -13,6 +13,8 @@ struct SettingsView: View {
     /// "off" differs from the model's is invisible from the outside.
     @AppStorage(Prefs.menuBarFormat) private var menuBarFormat = Prefs.Default.menuBarFormat
         .rawValue
+    @AppStorage(Prefs.menuBarSource) private var menuBarSource = Prefs.Default.menuBarSource
+        .rawValue
     @AppStorage(Prefs.activeGapMinutes) private var activeGapMinutes = Prefs.Default
         .activeGapMinutes
     @AppStorage(Prefs.notificationsEnabled) private var notificationsEnabled = Prefs.Default
@@ -66,6 +68,14 @@ struct SettingsView: View {
 
     private var menuBarSection: some View {
         Section {
+            Picker(selection: $menuBarSource) {
+                ForEach(menuBarSources, id: \.rawValue) { source in
+                    Text(verbatim: source.settingsLabel).tag(source.rawValue)
+                }
+            } label: {
+                Text(verbatim: "Shows")
+            }
+
             Picker(selection: $menuBarFormat) {
                 ForEach(MenuBarFormat.allCases, id: \.rawValue) { format in
                     Text(verbatim: format.settingsLabel).tag(format.rawValue)
@@ -76,11 +86,26 @@ struct SettingsView: View {
             .pickerStyle(.radioGroup)
             .labelsHidden()
 
-            note("The menu bar tracks the 5-hour limit, or the weekly one on plans without a "
-                + "5-hour limit.")
+            note("Per-model limits are listed when Anthropic reports one for your plan. One it "
+                + "stops reporting falls back to Automatic.")
         } header: {
             header("Menu bar")
         }
+    }
+
+    /// Automatic and Weekly, then one entry per per-model limit in the latest reading. The saved
+    /// choice is kept on the list even when the reading lacks it, so the picker never shows
+    /// nothing selected.
+    private var menuBarSources: [MenuBarSource] {
+        var sources: [MenuBarSource] = [.automatic, .weekly]
+        for limit in model?.snapshot?.scopedWeeklyLimits ?? [] {
+            if let name = limit.scopeLabel, !sources.contains(.model(name)) {
+                sources.append(.model(name))
+            }
+        }
+        let saved = MenuBarSource(rawValue: menuBarSource)
+        if !sources.contains(saved) { sources.append(saved) }
+        return sources
     }
 
     // MARK: - Panel
