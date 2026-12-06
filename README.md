@@ -450,11 +450,13 @@ same bitmap at scale 1, 2 and 3, so the pixels come from `cgImage` instead and t
 pinned when the `NSImage` is constructed. That is what keeps a 2× ring an 18-point item instead of a
 36-point one.
 
-### The menu bar tracks the 5-hour window, never the most constrained one
+### By default the menu bar tracks the 5-hour window, never the most constrained one
 
 Showing whichever window is furthest along sounds more useful and is not: a weekly figure barely
 moves, so the icon would sit unchanged for hours and stop being a live signal. The weekly window
-lives in the panel, where a number that changes slowly is fine.
+lives in the panel, where a number that changes slowly is fine. Settings → Menu bar → Shows can
+still pin the menu bar to the weekly window, or to a model's own weekly cap such as Fable's, which
+the endpoint reports as `weekly_scoped` rows in `limits[]`.
 
 The exception is a plan with no session limit at all (Claude Ultra). The endpoint then sends no
 `five_hour` window and no `session` row in `limits[]`, and only that pair, not one null on its own,

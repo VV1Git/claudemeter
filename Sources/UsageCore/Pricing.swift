@@ -105,12 +105,6 @@ public enum Pricing {
         return String(model[..<marker])
     }
 
-    /// Whether this app knows what `model` costs. False means any cost shown for it is a
-    /// floor, not a figure — see `cost(_:model:on:)`, which charges an unknown model nothing.
-    public static func isPriced(_ model: String, on date: Date) -> Bool {
-        rate(for: model, on: date) != nil
-    }
-
     /// Equivalent cost in USD at published API rates. 0 when the model has no rate.
     public static func cost(_ tokens: TokenCounts, model: String, on date: Date) -> Double {
         guard let rate = rate(for: model, on: date) else { return 0 }

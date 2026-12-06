@@ -94,7 +94,7 @@ import UsageCore
     /// A `Retry-After` is honoured as sent, but not unboundedly: a header that asks for a day
     /// would otherwise park the app until it is relaunched.
     private static let maximumHonouredRetryAfter: TimeInterval = 3600
-    /// Two 7-day windows' worth of headroom, so a weekly projection always has a full window
+    /// A 7-day window plus a day of headroom, so a weekly projection always has a full window
     /// of history behind it even right after a reset.
     private static let sampleRetention: TimeInterval = 8 * 24 * 3600
     /// Rescan cadence. Passes after the first are incremental — files already at their stored
@@ -258,9 +258,8 @@ import UsageCore
 
     // MARK: - Derived values
 
-    /// The menu bar shows the 5-hour window rather than the most constrained one — a weekly
-    /// figure that barely moves would make the icon useless as a live signal. On a plan with no
-    /// session limit (Claude Ultra) it falls back to the weekly window (see `menuBarKind`).
+    /// The raw readings each meter is built from. Which one the menu bar follows is decided
+    /// separately, in `menuBarReading(for:)`.
     public var fiveHourPercent: Double? { snapshot?.fiveHour?.utilization }
     public var fiveHourResetsAt: Date? { snapshot?.fiveHour?.resetsAt }
     public var fiveHourSeverity: Severity { snapshot?.severity(for: .fiveHour) ?? .normal }
@@ -276,8 +275,6 @@ import UsageCore
 
     /// The window the menu bar shows: 5-hour where it exists, weekly where it does not.
     public var menuBarKind: WindowKind { snapshot?.primaryWindowKind ?? .fiveHour }
-    public var menuBarWindow: LimitWindow? { snapshot?.window(for: menuBarKind) }
-    public var menuBarProjection: Projection? { projection(for: menuBarKind) }
 
     public func projection(for kind: WindowKind) -> Projection? {
         kind == .fiveHour ? fiveHourProjection : sevenDayProjection
@@ -316,9 +313,6 @@ import UsageCore
             willCapEarly: projection?.willCapEarly ?? false)
     }
 
-    /// Whether the menu bar ring should carry its cap dot.
-    public var showsCapDot: Bool { menuBarProjection?.willCapEarly ?? false }
-
     /// Today's bucket from the 30-day series, for the stats grid.
     public var today: DailyStat? { daily.last }
 
@@ -332,11 +326,6 @@ import UsageCore
     /// the refresh rate was reduced deliberately rather than looking broken.
     public var isThrottled: Bool {
         pollInterval > Prefs.Current.preferredPollInterval() + 0.5
-    }
-
-    public var isStale: Bool {
-        guard let lastUpdate else { return true }
-        return Date().timeIntervalSince(lastUpdate) >= panelStaleInterval
     }
 
     /// When the next request will actually be attempted, so an outage notice can say so instead
@@ -430,9 +419,8 @@ import UsageCore
     /// `ProjectionEngine.project` fits a burn rate over the trailing sample series and reads the
     /// events for a variation estimate, an activity profile and a live-burst signal, so it is a
     /// different order of work from the rollups above and a poll can afford it inline. The
-    /// calibration it used to drag along with it — two full passes over the corpus — has moved to
-    /// `recomputeAggregates`, which is why a poll now schedules that rather than doing the work
-    /// itself.
+    /// calibration it used to drag along with it — two full passes over the corpus — is its own
+    /// detached task, `recomputeCalibration`, which a poll starts rather than waiting on.
     ///
     /// The idle gap comes from the same preference the sessions list is clustered with. It is the
     /// user's own answer to "how long a pause means I have stopped working", and the projection
@@ -709,9 +697,15 @@ import UsageCore
                 // refused too, so stop and ask for a sign-in rather than loop — and hold the
                 // gate, because this poll has now spent two refused requests.
                 return settleAfterRefusal(.staleCredentials, now: now)
-            case .rateLimited:
+            case .rateLimited(let retryAfter):
+                // Same handling as the main poll path: a server-supplied delay outranks the
+                // backoff, and without one the rate-limit floor applies.
                 slowDown()
                 let backoff = fail(reason: error.description, now: now)
+                if let honoured = Self.honouredRetryAfter(retryAfter) {
+                    nextAttemptNotBefore = now.addingTimeInterval(honoured)
+                    return honoured
+                }
                 let delay = max(backoff, pollInterval)
                 nextAttemptNotBefore = now.addingTimeInterval(delay)
                 return delay
@@ -997,6 +991,9 @@ import UsageCore
     private func adopt(
         _ code: AuthorizationCode, verifier: String, redirectURI: String
     ) async -> String? {
+        // Taken before the new credential is written, so a sign-in that turns out not to work
+        // puts the old one back instead of leaving the user with nothing.
+        let previous = await credentials.dedicatedSnapshot()
         let stored: ResolvedCredential
         do {
             stored = try await credentials.adoptAuthorizationCode(
@@ -1023,11 +1020,12 @@ import UsageCore
             // the credential, and discarding a good one because the network blinked would send
             // the user back through the browser for no reason.
             if case .unauthorized = error {
-                await credentials.forgetDedicatedToken()
+                await credentials.restoreDedicated(previous)
                 hasDedicatedToken = await credentials.hasDedicatedToken()
+                signInExpiresAt = nil
                 return "The endpoint refused the credential that sign-in produced \u{2014} usually "
                     + "the scopes it was granted. Nothing is lost: ClaudeMeter has gone back to "
-                    + "reading Claude Code\u{2019}s credential."
+                    + "the credential it was using before."
             }
             return error.description
         } catch {
@@ -1065,6 +1063,7 @@ import UsageCore
         // the untrimmed string would spend a different token from the one on disk — which a
         // terminal copy, newline and all, makes the common case rather than the odd one. The
         // request would 401 and the branch below would then delete a token that was fine.
+        let previous = await credentials.dedicatedSnapshot()
         let stored: ResolvedCredential
         do {
             stored = try await credentials.adoptDedicatedToken(token)
@@ -1083,10 +1082,11 @@ import UsageCore
             // not be. Only an outright rejection is worth undoing, since that one is about the
             // token itself and leaving it in place would break every later poll.
             if case .unauthorized = error {
-                await credentials.forgetDedicatedToken()
+                await credentials.restoreDedicated(previous)
                 hasDedicatedToken = await credentials.hasDedicatedToken()
-                return "The endpoint refused that token. Check you pasted all of it, and that it "
-                    + "came from `claude setup-token`."
+                return "The endpoint refused that token, so ClaudeMeter kept the credential it "
+                    + "had before. Check you pasted all of it, and that it came from "
+                    + "`claude setup-token`."
             }
             return error.description
         } catch {

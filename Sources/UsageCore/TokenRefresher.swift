@@ -57,7 +57,7 @@ extension ClaudeCredentials {
 /// permanent and the user has to sign in again, while a transport failure or a 500 is
 /// worth retrying on the next poll.
 public enum TokenRefreshError: Error, Sendable, Equatable {
-    /// No refresh token stored, or its own deadline has passed. Signing in is the only fix.
+    /// No refresh token stored at all. Signing in is the only fix.
     case noRefreshToken
     /// The server refused the grant — revoked, already rotated away, or expired server-side.
     case rejected(String)
@@ -80,7 +80,7 @@ extension TokenRefreshError: CustomStringConvertible {
     public var description: String {
         switch self {
         case .noRefreshToken:
-            return "No refresh token — sign in to Claude Code again"
+            return "No refresh token — sign in to ClaudeMeter again"
         case .rejected(let detail):
             return "Refresh refused — \(detail)"
         case .httpStatus(let code):
@@ -100,8 +100,7 @@ extension TokenRefreshError: CustomStringConvertible {
 /// The endpoint, the client identifier and the JSON request shape are the CLI's own —
 /// this is the same exchange `claude` performs when its token ages out, so a token this
 /// app renews is one the CLI accepts, and vice versa. Nothing here writes: persisting is
-/// `Keychain.storeRefreshedTokens`, which is conditional on the CLI not having refreshed
-/// first.
+/// `CredentialStore.renewDedicated`, and it only ever renews ClaudeMeter's own credential.
 public struct TokenRefresher: Sendable {
     /// Claude Code's token endpoint, read out of the shipped CLI rather than guessed.
     public static let endpoint = URL(string: "https://platform.claude.com/v1/oauth/token")!
@@ -197,11 +196,15 @@ public struct TokenRefresher: Sendable {
         }
 
         guard (200...299).contains(http.statusCode) else {
-            // 400 and 401 are how this endpoint says the grant itself is no good —
-            // `invalid_grant` for a refresh token that has been revoked or rotated away, or for
-            // an authorization code already spent or past its very short life.
-            // Everything else is the server having a bad day and worth another try.
-            if http.statusCode == 400 || http.statusCode == 401 {
+            // Only `invalid_grant` says the grant itself is dead — a refresh token revoked or
+            // rotated away, or an authorization code already spent. A refusal is what makes the
+            // caller drop the refresh token for good, so it has to be that answer and no other:
+            // a 400 for `invalid_scope` or a malformed request, or a 401 for `invalid_client`, is
+            // about the request, and the same refresh token may well work once that is fixed.
+            // Those, and a 400 with no readable body, are retried like any other failure.
+            if http.statusCode == 400 || http.statusCode == 401,
+                Self.errorCode(from: data) == "invalid_grant"
+            {
                 throw TokenRefreshError.rejected(
                     Self.errorDetail(from: data, status: http.statusCode))
             }
@@ -224,7 +227,16 @@ public struct TokenRefresher: Sendable {
         guard let accessToken = payload.accessToken, !accessToken.isEmpty else {
             throw TokenRefreshError.decoding("Response carried no `access_token`")
         }
-        guard let lifetime = payload.expiresIn, lifetime.isFinite, lifetime > 0 else {
+        let rotated = payload.refreshToken.flatMap { $0.isEmpty ? nil : $0 }
+        let lifetime: TimeInterval
+        if let stated = payload.expiresIn, stated.isFinite, stated > 0 {
+            lifetime = stated
+        } else if rotated != nil {
+            // The server has already accepted the old refresh token and handed back its
+            // replacement, so throwing this response away would lose the only grant left. A
+            // short assumed lifetime costs at most an early refresh.
+            lifetime = Self.assumedLifetime
+        } else {
             // Without a lifetime there is no way to know when to refresh next, and
             // assuming one would either re-refresh every poll or ride a dead token.
             throw TokenRefreshError.decoding("Response carried no usable `expires_in`")
@@ -233,7 +245,7 @@ public struct TokenRefresher: Sendable {
         return RefreshedTokens(
             accessToken: accessToken,
             // A response with no `refresh_token` means "keep using the one you sent".
-            refreshToken: payload.refreshToken.flatMap { $0.isEmpty ? nil : $0 } ?? refreshToken,
+            refreshToken: rotated ?? refreshToken,
             expiresAt: now.addingTimeInterval(min(lifetime, Self.maximumLifetime)),
             refreshTokenExpiresAt: payload.refreshTokenExpiresIn
                 .flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
@@ -247,8 +259,16 @@ public struct TokenRefresher: Sendable {
     /// and simply refreshes again when it gets there.
     private static let maximumLifetime: TimeInterval = 365 * 24 * 3600
 
+    /// The access token's lifetime when the server rotated the refresh token but stated none.
+    private static let assumedLifetime: TimeInterval = 3600
+
     /// The `error_description` if the server sent one, falling back to `error`, then to the
     /// status code. Only ever used as display text.
+    /// The OAuth `error` code, such as `invalid_grant`, when the body carries one.
+    private static func errorCode(from data: Data) -> String? {
+        (try? JSONDecoder().decode(ErrorPayload.self, from: data))?.error
+    }
+
     private static func errorDetail(from data: Data, status: Int) -> String {
         guard let payload = try? JSONDecoder().decode(ErrorPayload.self, from: data) else {
             return "HTTP \(status)"

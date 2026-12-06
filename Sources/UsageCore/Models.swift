@@ -111,8 +111,9 @@ public struct UsageSnapshot: Codable, Sendable, Equatable {
         kind == .fiveHour ? fiveHour : sevenDay
     }
 
-    /// Which window to surface in the menu bar: whichever is further along.
-    /// Falls back to the other window if only one is present.
+    /// Whichever window is further along, or the only one present. Not what the menu bar
+    /// shows — that is `primaryWindowKind`, or the user's choice of `MenuBarSource`; a weekly
+    /// figure that barely moves would make the ring useless as a live signal.
     public var mostConstrained: (kind: WindowKind, window: LimitWindow)? {
         switch (fiveHour, sevenDay) {
         case let (.some(f), .some(s)):
@@ -142,7 +143,6 @@ public enum WindowKind: String, Codable, Sendable {
     case fiveHour
     case sevenDay
 
-    public var shortLabel: String { self == .fiveHour ? "5h" : "7d" }
     public var longLabel: String { self == .fiveHour ? "5-hour" : "Weekly" }
 
     /// Nominal window length, and — for both kinds — the exact width of the period a chart
@@ -560,7 +560,7 @@ public enum MenuBarSource: Equatable, Hashable, Sendable {
 extension UsageSnapshot {
     /// The per-model weekly limit with this display name, matched without regard to case.
     public func scopedWeeklyLimit(named name: String) -> RateLimit? {
-        scopedWeeklyLimits.first {
+        namedScopedWeeklyLimits.first {
             $0.scopeLabel?.caseInsensitiveCompare(name) == .orderedSame
         }
     }

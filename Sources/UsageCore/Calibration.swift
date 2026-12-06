@@ -16,11 +16,13 @@ import Foundation
 /// definition, and three private copies would be three chances to drift.
 public enum LimitWeight {
     public static func of(_ tokens: TokenCounts) -> Double {
+        // The same rule `Pricing.cost` uses: the TTL split is weighted at its own rates, and
+        // whatever it fails to account for at the 5-minute rate. With no split at all that is
+        // the whole of `cacheCreate`, as it always was.
         let split = tokens.cacheCreate5m + tokens.cacheCreate1h
-        let cacheWrite = split > 0
-            ? Double(tokens.cacheCreate5m) * ModelRate.cacheWrite5mMultiple
-                + Double(tokens.cacheCreate1h) * ModelRate.cacheWrite1hMultiple
-            : Double(tokens.cacheCreate) * ModelRate.cacheWrite5mMultiple
+        let unsplit = max(0, tokens.cacheCreate - split)
+        let cacheWrite = Double(tokens.cacheCreate5m + unsplit) * ModelRate.cacheWrite5mMultiple
+            + Double(tokens.cacheCreate1h) * ModelRate.cacheWrite1hMultiple
         return Double(tokens.input)
             + Double(tokens.output) * ModelRate.outputMultiple
             + Double(tokens.cacheRead) * ModelRate.cacheReadMultiple

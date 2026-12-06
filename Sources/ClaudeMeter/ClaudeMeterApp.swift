@@ -42,8 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 }
 
-/// The always-visible menu bar item: rasterised ring plus the text for the chosen format.
-/// Always the 5-hour window — never the most-constrained one.
+/// The always-visible menu bar item: rasterised ring plus the text for the chosen format, for
+/// the limit chosen under Settings > Menu bar > Shows (`Prefs.menuBarSource`).
 private struct MenuBarLabel: View {
     let model: AppModel
 
@@ -91,7 +91,9 @@ private struct MenuBarLabel: View {
                 label: reading.label
             ))
             .renderingMode(.original)
-            .accessibilityLabel(Text(status?.description ?? "Claude usage"))
+            // Names the limit being shown. A fixed "Claude usage" here overrode the description
+            // baked into the image, so VoiceOver never said which limit the ring was tracking.
+            .accessibilityLabel(Text(status?.description ?? spokenReading(reading)))
 
             if !text.isEmpty {
                 Text(text).monospacedDigit()
@@ -99,6 +101,13 @@ private struct MenuBarLabel: View {
         }
         .help(status?.description ?? "")
         .onReceive(Self.ticker) { now = $0 }
+    }
+
+    private func spokenReading(_ reading: AppModel.MenuBarReading) -> String {
+        guard let percent = reading.percent, percent.isFinite else { return "Claude usage" }
+        let pace = reading.willCapEarly ? ", on pace to run out before it resets" : ""
+        return "Claude \(reading.label) usage \(Int(min(max(percent, 0), 100).rounded())) "
+            + "percent\(pace)"
     }
 
     /// The badge, when the figures beside it are not live. Nil is the ordinary case.

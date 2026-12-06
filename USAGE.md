@@ -12,12 +12,18 @@ reading the panel.
 
 ## Reading the menu bar
 
-The menu bar item is a ring plus, depending on your chosen format, some text. It always tracks the
-**5-hour window**, never the most constrained one. A weekly percentage moves so slowly that an icon
-driven by it would sit still for days, which makes it useless as a live signal; the weekly window
-lives in the panel instead. On a plan with no 5-hour limit (Claude Ultra) there is no session
-window to track, so the ring follows the **weekly** window and the panel shows only the weekly
-meter.
+The menu bar item is a ring plus, depending on your chosen format, some text. Which limit it
+follows is set under Settings → Menu bar → **Shows**:
+
+- **Automatic** (the default) tracks the **5-hour window**, never the most constrained one. A
+  weekly percentage moves so slowly that an icon driven by it would sit still for days, which makes
+  it useless as a live signal. On a plan with no 5-hour limit (Claude Ultra) there is no session
+  window to track, so Automatic follows the **weekly** window and the panel drops the 5-hour meter.
+- **Weekly** always tracks the all-models weekly window.
+- **A model's own limit**, such as **Fable**, appears in the list whenever Anthropic reports a
+  separate weekly cap for that model. It shows that cap's percentage and reset; it has no forecast,
+  because the API gives these caps no window to measure a pace from. If the cap stops being
+  reported, the menu bar falls back to Automatic.
 
 ### The four formats
 
@@ -45,8 +51,8 @@ Some details of how those strings are built:
 
 ### The ring, and the cap dot
 
-The ring fills clockwise from twelve o'clock in proportion to the 5-hour utilization. Its colour is
-the window's severity:
+The ring fills clockwise from twelve o'clock in proportion to the utilization of the limit it is
+showing. Its colour is that limit's severity:
 
 | Colour | Severity | Meaning |
 | --- | --- | --- |
@@ -60,8 +66,8 @@ on whether the response carried a matching `limits[]` entry for that window at a
 that entry had a severity — and per-model scoped entries are excluded from the match. The two need
 not agree, which is why the API's value wins where it exists.
 
-A **filled dot in the centre of the ring** means the 5-hour window is on pace to reach 100% *before*
-it resets — the fitted burn rate crosses the cap earlier than the reset time. It is the one piece of
+A **filled dot in the centre of the ring** means the window being shown is on pace to reach 100%
+*before* it resets (never for a model's own limit, which has no forecast) — the fitted burn rate crosses the cap earlier than the reset time. It is the one piece of
 forecast information in the menu bar, and it is the same condition that drives the red `hits 100% in
 …` line in the panel.
 
@@ -92,7 +98,8 @@ image. `MenuBarExtra` renders the first `Text` and the first `Image` in its labe
 what follows, so a sibling badge is simply never drawn — the sort of thing only a screenshot tells
 you.
 
-The ring carries an accessibility description of the form `Claude 5-hour usage 42 percent`, with
+The ring carries an accessibility description naming the limit it shows, of the form
+`Claude Weekly usage 42 percent` or `Claude Fable usage 51 percent`, with
 `, on pace to run out before it resets` appended when the cap dot is showing. When a badge is
 showing, that description is replaced by the badge's own sentence, since the state of the reading
 matters more than its value.
@@ -125,7 +132,8 @@ every five seconds.
 ### The two meters
 
 Each window — 5-hour and Weekly — gets a row with a title, a percentage, a capsule bar, and up to
-three lines of text beneath it. Lines that would say nothing are omitted rather than shown empty,
+three lines of text beneath it. Below them, each model with its own weekly cap (such as **Fable**)
+gets a row too, with its percentage and reset but no forecast. Lines that would say nothing are omitted rather than shown empty,
 so a row with fewer lines is normal, not broken.
 
 **The reset line.** `resets now` when the reset is a minute or less away, `resets in 2h41m` while it
@@ -224,7 +232,7 @@ old usage ages out. Three consequences look like bugs and are not.
 
 ### The collapsible sections
 
-**Last 5 hours** plots utilization for the 5-hour window from the poll samples, with the projection
+**5-hour window** plots utilization for the 5-hour window from the poll samples, with the projection
 continued to the reset as a dashed line and its confidence band as a faint cone. The x-axis
 deliberately runs past *now* to the reset time, because the question is where the window is heading.
 The dashed line follows the same activity clock the forecast is paced on rather than running straight
@@ -359,13 +367,15 @@ defaults; nothing here is sent anywhere.
 
 | Section | Control | Effect |
 | --- | --- | --- |
+| Menu bar | Shows | Which limit the menu bar follows: Automatic, Weekly, or a model's own limit such as Fable. |
 | Menu bar | Format | Which of the four menu bar formats is drawn. |
+| Panel | One checkbox per section | Hides a panel section entirely, header and all, including each model's own meter. The 5-hour and weekly meters always show. |
 | Usage hours | Idle gap (5–30 min) | The pause that ends an active stretch. Drives the sessions list, the `Sessions` tile, and `Wall clock`. Does not affect agent hours. |
 | Refresh | Check limits every (90 s, 2, 3, 5, 10, 15 min) | The cadence to aim for. A rate limit can still widen it; a second row appears showing the effective one when it has. |
 | Credentials | Sign In with Claude | Signs in through your browser and gives ClaudeMeter a credential of its own, or forgets one already set. Optional, and the way to stop the Keychain prompts. |
 | Credentials | Token from `claude setup-token` | The older route, behind a disclosure. Works, but carries nothing to renew itself with. |
 | Alerts | Notify me when a limit is running out | Master switch for notifications. Off by default. |
-| Alerts | Alert at N% of a window (50–99, steps of 5) | Threshold crossing that triggers an alert. |
+| Alerts | Alert at N% of the 5-hour or weekly limit (50–99, steps of 5) | Threshold crossing that triggers an alert. Per-model limits are not alerted on. |
 | Startup | Launch ClaudeMeter at login | Registers or unregisters the app as a login item. |
 
 A few of these behave in ways worth knowing.

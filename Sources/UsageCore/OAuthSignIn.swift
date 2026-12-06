@@ -295,7 +295,7 @@ public enum OAuthSignIn {
             accessToken: tokens.accessToken,
             expiresAt: tokens.expiresAt,
             // Empty is how `decodeTokens` reports "the response carried none", since there was
-            // no prior token to carry forward. `usableRefreshToken` already reads an empty
+            // no prior token to carry forward. `presentRefreshToken` already reads an empty
             // string as nothing to renew with, but storing nil says so plainly.
             refreshToken: tokens.refreshToken.isEmpty ? nil : tokens.refreshToken,
             refreshTokenExpiresAt: tokens.refreshTokenExpiresAt,

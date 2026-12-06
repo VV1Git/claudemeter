@@ -96,11 +96,7 @@ struct SettingsView: View {
     /// The per-model limits the latest reading carries, such as Fable's, each of which gets a
     /// meter under the weekly one and a checkbox here.
     private var modelLimitNames: [String] {
-        var names: [String] = []
-        for limit in model?.snapshot?.scopedWeeklyLimits ?? [] {
-            if let name = limit.scopeLabel, !names.contains(name) { names.append(name) }
-        }
-        return names
+        (model?.snapshot?.namedScopedWeeklyLimits ?? []).compactMap(\.scopeLabel)
     }
 
     /// Automatic and Weekly, then one entry per per-model limit in the latest reading. The saved
@@ -108,11 +104,7 @@ struct SettingsView: View {
     /// nothing selected.
     private var menuBarSources: [MenuBarSource] {
         var sources: [MenuBarSource] = [.automatic, .weekly]
-        for limit in model?.snapshot?.scopedWeeklyLimits ?? [] {
-            if let name = limit.scopeLabel, !sources.contains(.model(name)) {
-                sources.append(.model(name))
-            }
-        }
+        sources += modelLimitNames.map { .model($0) }
         let saved = MenuBarSource(rawValue: menuBarSource)
         if !sources.contains(saved) { sources.append(saved) }
         return sources
@@ -120,8 +112,8 @@ struct SettingsView: View {
 
     // MARK: - Panel
 
-    /// One checkbox per collapsible section. The two meters at the top are not on the list: they
-    /// are what the panel gets opened for.
+    /// One checkbox per per-model meter (Fable's, say) and per collapsible section. The 5-hour and
+    /// weekly meters are not on the list: they are what the panel gets opened for.
     private var panelSection: some View {
         Section {
             ForEach(modelLimitNames, id: \.self) { name in
@@ -129,7 +121,13 @@ struct SettingsView: View {
                     title: name,
                     key: Prefs.PanelSectionKind.modelLimitVisibilityKey(name))
             }
-            ForEach(Prefs.PanelSectionKind.allCases, id: \.rawValue) { kind in
+            // The 5-hour chart's checkbox is left off on a plan with no 5-hour window, where the
+            // chart can never draw and the checkbox would do nothing.
+            ForEach(
+                Prefs.PanelSectionKind.allCases.filter {
+                    $0 != .fiveHourChart || (model?.hasSessionLimit ?? true)
+                }, id: \.rawValue
+            ) { kind in
                 SectionToggle(title: kind.title, key: kind.visibilityKey)
             }
             note("Hidden sections are left out of the panel entirely, header and all.")
@@ -205,7 +203,8 @@ struct SettingsView: View {
                 .onChange(of: notificationsEnabled) { notificationsToggled() }
 
             Stepper(value: $notifyThresholdPercent, in: Prefs.notifyThresholdRange, step: 5) {
-                Text(verbatim: "Alert at \(notifyThresholdPercent)% of a window")
+                // Named, because per-model limits such as Fable's are shown but not alerted on.
+                Text(verbatim: "Alert at \(notifyThresholdPercent)% of the 5-hour or weekly limit")
                     .monospacedDigit()
             }
             .disabled(!notificationsEnabled)

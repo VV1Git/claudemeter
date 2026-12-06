@@ -10,9 +10,6 @@ import UsageCore
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifier()
 
-    /// Mirrors `Prefs.notifyThresholdPercent`'s documented default.
-    static let defaultThresholdPercent = Prefs.Default.notifyThresholdPercent
-
     /// Cooldown used when a window reports no reset time, or reports one that has already passed.
     /// Without a future reset to suppress on there is no window identity either, so the same
     /// window would alert on every poll.
@@ -85,10 +82,6 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if live != stored { Prefs.Current.setFiredNotificationKeys(live, in: defaults) }
     }
 
-    /// Convenience for the poll loop, which owns both projections.
-    func evaluate(_ model: AppModel, now: Date = Date()) {
-        evaluate(fiveHour: model.fiveHourProjection, sevenDay: model.sevenDayProjection, now: now)
-    }
 
     /// Forgets which windows have been alerted on. The settings pane calls this when the threshold
     /// changes: a key identifies a window, not a threshold, so lowering 95 → 80 has to be able to

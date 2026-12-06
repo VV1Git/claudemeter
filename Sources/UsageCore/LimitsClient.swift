@@ -131,6 +131,20 @@ extension UsageSnapshot {
     public var scopedWeeklyLimits: [RateLimit] {
         limits.filter { $0.kind == "weekly_scoped" }
     }
+
+    /// The per-model limits that can be shown and chosen: those with a model name, one per name
+    /// ignoring case. Every place that lists them — the panel meters, the panel checkboxes, the
+    /// menu bar choices — reads this, so they cannot disagree about which models exist, and no
+    /// two meters can share an identity.
+    public var namedScopedWeeklyLimits: [RateLimit] {
+        var seen = Set<String>()
+        return scopedWeeklyLimits.filter { limit in
+            guard let name = limit.scopeLabel?.trimmingCharacters(in: .whitespaces),
+                !name.isEmpty
+            else { return false }
+            return seen.insert(name.lowercased()).inserted
+        }
+    }
 }
 
 // MARK: - Wire DTOs
@@ -210,7 +224,7 @@ private struct WindowPayload: Decodable {
 private struct LimitPayload: Decodable {
     let kind: String?
     let group: String?
-    let percent: Double?
+    let percent: Double
     let severity: String?
     let resetsAt: String?
     let scope: ScopePayload?
@@ -229,7 +243,9 @@ private struct LimitPayload: Decodable {
     /// `is_active` that arrives as `"yes"` costs only that field.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        percent = try container.decodeIfPresent(Double.self, forKey: .percent)
+        // `decode`, not `decodeIfPresent`: a missing or null percent must drop the row too,
+        // or it would arrive here as nil and be shown as 0%.
+        percent = try container.decode(Double.self, forKey: .percent)
         kind = try? container.decodeIfPresent(String.self, forKey: .kind)
         group = try? container.decodeIfPresent(String.self, forKey: .group)
         severity = try? container.decodeIfPresent(String.self, forKey: .severity)
@@ -239,12 +255,11 @@ private struct LimitPayload: Decodable {
     }
 
     var rateLimit: RateLimit {
-        let pct = percent ?? 0
-        return RateLimit(
+        RateLimit(
             kind: kind ?? "",
             group: group ?? "",
-            percent: pct,
-            severity: Self.severity(from: severity, percent: pct),
+            percent: percent,
+            severity: Self.severity(from: severity, percent: percent),
             resetsAt: resetsAt.flatMap(ISO8601.date(from:)),
             scopeLabel: scope?.model?.displayName,
             isActive: isActive ?? false

@@ -419,13 +419,15 @@ struct PanelView: View {
         // the sparkline is built from poll samples, and it hides itself when it has none.
         // Each divider travels with the block it introduces, so a block whose sections are all
         // hidden in Settings leaves no empty strip between two rules.
+        // Only between blocks: signed out with nothing read yet, the meters do not draw, and a
+        // rule above whatever comes first would be the column's top row.
         if showsLightSections {
-            Divider()
+            if showsMeters { Divider() }
             lightSections
         }
 
         if showsStats {
-            Divider()
+            if showsMeters || showsLightSections { Divider() }
             stats
         }
     }
@@ -433,7 +435,7 @@ struct PanelView: View {
     /// Whether any of `lightSections` will draw. Mirrors the conditions inside it.
     private var showsLightSections: Bool {
         let charts = !model.samples.isEmpty
-            && (showWeeklyChart || (showFiveHourChart && model.fiveHourPercent != nil))
+            && (showWeeklyChart || (showFiveHourChart && model.hasSessionLimit))
         return charts || showSessions || showHours
     }
 
@@ -480,7 +482,7 @@ struct PanelView: View {
             // Per-model weekly caps, such as Fable's, which count against their own limit as well
             // as the all-models one above. No projection: the API reports them only in `limits[]`,
             // with no window to measure a pace from.
-            ForEach(model.snapshot?.scopedWeeklyLimits ?? [], id: \.scopeLabel) { limit in
+            ForEach(model.snapshot?.namedScopedWeeklyLimits ?? [], id: \.scopeLabel) { limit in
                 ModelLimitMeter(limit: limit, now: now)
             }
 
@@ -1097,9 +1099,12 @@ struct PanelView: View {
             return model.hasDedicatedToken
                 ? notice(
                     symbol: "exclamationmark.triangle",
-                    title: "ClaudeMeter's sign-in has expired",
-                    detail: "Anthropic would not renew ClaudeMeter's own credential, so it needs "
-                        + "a fresh sign-in. It takes one click in the browser and does not touch "
+                    // Worded so it is true on every route here: a refusal from Anthropic, but also
+                    // a pasted setup-token with nothing to renew with, or an item that could not
+                    // be read back.
+                    title: "ClaudeMeter's sign-in can't be renewed",
+                    detail: "ClaudeMeter couldn't renew its own credential, so it needs a fresh "
+                        + "sign-in. It takes one click in the browser and does not touch "
                         + "Claude Code's sign-in. You can also remove the credential in Settings "
                         + "to go back to reading Claude Code's.",
                     tint: SeverityStyle.color(.warning),

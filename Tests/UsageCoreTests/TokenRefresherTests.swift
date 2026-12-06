@@ -317,12 +317,31 @@ struct TokenRefreshRequestTests {
         }
     }
 
-    @Test("A refusal with no readable body still reports the status")
-    func refusalWithoutBody() async throws {
-        Stub.set(status: 400, body: Data("not json".utf8))
-        await #expect(throws: TokenRefreshError.rejected("HTTP 400")) {
-            _ = try await TokenRefresher(session: Stub.session()).refresh(credentials, now: anchor)
+    /// Only `invalid_grant` drops the refresh token. A 400 or 401 about the request itself —
+    /// or one with no body to say which it is — must leave a working grant alone.
+    @Test("A 400 or 401 that is not invalid_grant is retried, not treated as a refusal")
+    func onlyInvalidGrantIsARefusal() async throws {
+        let cases: [(Int, Data)] = [
+            (400, Data("not json".utf8)),
+            (400, Data(#"{"error": "invalid_scope"}"#.utf8)),
+            (401, Data(#"{"error": "invalid_client"}"#.utf8)),
+        ]
+        for (status, body) in cases {
+            Stub.set(status: status, body: body)
+            await #expect(throws: TokenRefreshError.httpStatus(status)) {
+                _ = try await TokenRefresher(session: Stub.session())
+                    .refresh(credentials, now: anchor)
+            }
         }
+    }
+
+    @Test("A rotated refresh token is kept even when expires_in is missing")
+    func rotatedTokenSurvivesMissingLifetime() throws {
+        let tokens = try TokenRefresher.decodeTokens(
+            from: Data(#"{"access_token": "new", "refresh_token": "new-r"}"#.utf8),
+            refreshedWith: "old-r", now: anchor)
+        #expect(tokens.refreshToken == "new-r")
+        #expect(tokens.expiresAt > anchor)
     }
 
     @Test("A stored refresh deadline in the past still asks the server")

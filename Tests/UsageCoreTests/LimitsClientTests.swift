@@ -193,6 +193,35 @@ struct LimitsClientTests {
         #expect(snapshot.scopedWeeklyLimit(named: "Fable") == nil)
     }
 
+    /// A missing or null percent drops the row. Read as 0 it would show a Fable cap with all of
+    /// its headroom left, and a `session` row with no number would claim a session limit.
+    @Test func limitRowWithoutAPercentIsDropped() throws {
+        let json = #"""
+            {"limits": [
+              {"kind": "weekly_scoped", "group": "weekly", "percent": null,
+               "scope": {"model": {"display_name": "Fable"}}},
+              {"kind": "session", "group": "session"}
+            ]}
+            """#
+        let snapshot = try LimitsClient.decodeSnapshot(from: Data(json.utf8), fetchedAt: Date())
+        #expect(snapshot.limits.isEmpty)
+        #expect(snapshot.hasSessionLimit == false)
+    }
+
+    /// One meter, checkbox and menu bar choice per model: no nameless rows, no duplicates.
+    @Test func namedScopedLimitsSkipBlanksAndDuplicates() {
+        func row(_ label: String?) -> RateLimit {
+            RateLimit(
+                kind: "weekly_scoped", group: "weekly", percent: 10, severity: .normal,
+                resetsAt: nil, scopeLabel: label, isActive: false)
+        }
+        let snapshot = UsageSnapshot(
+            fiveHour: nil, sevenDay: nil,
+            limits: [row("Fable"), row(nil), row("  "), row("fable"), row("Opus")],
+            extraUsage: nil, fetchedAt: Date())
+        #expect(snapshot.namedScopedWeeklyLimits.compactMap(\.scopeLabel) == ["Fable", "Opus"])
+    }
+
     @Test func menuBarSourceRoundTripsThroughItsStoredString() {
         for source in [MenuBarSource.automatic, .weekly, .model("Fable")] {
             #expect(MenuBarSource(rawValue: source.rawValue) == source)

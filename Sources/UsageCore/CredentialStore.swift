@@ -63,8 +63,8 @@ public actor CredentialStore {
     public static let refreshLeadTime: TimeInterval = 5 * 60
 
     /// A token minted by `claude setup-token` carries no expiry this app can read, so one is
-    /// assumed. It is only ever a scheduling hint: the authority on a dead token is a 401, which
-    /// clears the stored credential regardless of what this says.
+    /// assumed. It is only ever a scheduling hint: the authority on a dead token is the server's
+    /// 401, which sends the user to sign in again whatever this says.
     static let assumedDedicatedLifetime: TimeInterval = 365 * 24 * 3600
 
     /// The shared item's ACL is re-read no more often than this. It only changes when somebody
@@ -78,9 +78,6 @@ public actor CredentialStore {
     /// The shared item's modification date as of the last decrypting read. When the item's
     /// current date differs, Claude Code has renewed and the cache is stale by definition.
     private var cachedModification: Date?
-    /// Set when a non-interactive read was refused, so the app can stop retrying something that
-    /// only a user gesture can change, and the panel can offer that gesture.
-    private var needsAuthorization = false
 
     private var partitionCache: (state: PartitionState, readAt: Date)?
 
@@ -114,12 +111,10 @@ public actor CredentialStore {
             // between the two reads would be recorded as already seen, and the app would serve
             // the superseded token until the next expiry rather than the next poll.
             cachedModification = Keychain.modificationDate()
-            needsAuthorization = false
             let resolved = ResolvedCredential(credentials: stored, source: .claudeCode)
             cached = resolved
             return resolved
         } catch let error as KeychainError where error.isAuthorizationProblem {
-            needsAuthorization = true
             // Evicted, but the token in hand may still have life in it — being locked out of the
             // item says nothing about the validity of what was read from it earlier. Serving the
             // cache is what keeps the meter live across a Claude Code renewal until the token it
@@ -135,14 +130,10 @@ public actor CredentialStore {
     public func authorize(now: Date = Date()) throws -> ResolvedCredential {
         let stored = try Keychain.readCredentials(interactive: true)
         cachedModification = Keychain.modificationDate()
-        needsAuthorization = false
         let resolved = ResolvedCredential(credentials: stored, source: .claudeCode)
         cached = resolved
         return resolved
     }
-
-    /// Whether a read was refused and a user gesture would be worth offering.
-    public func isAwaitingAuthorization() -> Bool { needsAuthorization }
 
     /// Drops the cached credential after the server refused the token it holds. The stored
     /// deadline can be wrong; a 401 cannot, so the next `current` re-reads rather than handing
@@ -176,34 +167,74 @@ public actor CredentialStore {
     /// is: the refresh token being spent is this app's own, the result goes into this app's own
     /// item, and no other process holds a copy to be invalidated or an identity to be evicted.
     ///
-    /// `nil` means there was nothing to renew — no dedicated credential, or one with no usable
-    /// refresh token, which is the shape `claude setup-token` produces.
+    /// `nil` means there was nothing to renew — no dedicated credential, or one with no refresh
+    /// token at all, which is the shape `claude setup-token` produces.
     public func renewDedicated(now: Date = Date()) async throws -> ResolvedCredential? {
-        guard let stored = Keychain.readOwnCredentials(), stored.presentRefreshToken != nil
-        else { return nil }
+        // A renewal the Keychain refused to save is the newest grant there is: its predecessor
+        // was spent the moment the server answered. Try to save it again before anything else,
+        // and renew from it rather than from the spent token still on disk.
+        if let unsaved = unsavedRenewal {
+            if (try? Keychain.storeOwnCredentials(unsaved)) != nil { unsavedRenewal = nil }
+        }
+        guard let onDisk = Keychain.readOwnCredentials() else { return nil }
+        let stored = unsavedRenewal ?? onDisk
+        guard let spent = stored.presentRefreshToken else { return nil }
 
         let tokens: RefreshedTokens
         do {
             tokens = try await refresher.refresh(stored, now: now)
         } catch let error as TokenRefreshError where error.requiresSignIn {
+            // The actor was free while the request was out. If a sign-in or a Forget landed in
+            // that time, the refusal was for a grant that is no longer the stored one, and
+            // writing anything back would overwrite the user's newer choice.
+            guard isStillStored(spent) else { return currentDedicated() }
             // The server refused the grant itself. Keeping the refresh token would spend a
             // request on it every poll for nothing, so it is dropped; the access token stays, in
             // case its own deadline is the wrong one, and the next poll asks for a sign-in.
+            unsavedRenewal = nil
             try? Keychain.storeOwnCredentials(stored.droppingRefreshToken())
             if cached?.source == .dedicated { cached = nil }
             throw error
         }
+
+        // Same check on success: a renewal of a grant the user has since replaced or removed is
+        // discarded, not stored over the top of it.
+        guard isStillStored(spent) else { return currentDedicated() }
+
         let renewed = stored.applying(tokens)
-        try Keychain.storeOwnCredentials(renewed)
         let resolved = ResolvedCredential(credentials: renewed, source: .dedicated)
         cached = resolved
+        do {
+            try Keychain.storeOwnCredentials(renewed)
+            unsavedRenewal = nil
+        } catch {
+            // Not rethrown. The server may have rotated the refresh token, and the old one is
+            // already spent, so losing this copy would cost the user their sign-in. It is kept in
+            // memory and saved on the next renewal attempt.
+            unsavedRenewal = renewed
+        }
         return resolved
+    }
+
+    /// A renewal the Keychain would not save, held until it can be. See `renewDedicated`.
+    private var unsavedRenewal: ClaudeCredentials?
+
+    /// Whether the refresh token a renewal spent is still the stored grant: true unless a
+    /// sign-in replaced it or Forget removed it while the request was out.
+    private func isStillStored(_ refreshToken: String) -> Bool {
+        let current = unsavedRenewal ?? Keychain.readOwnCredentials()
+        return current?.presentRefreshToken == refreshToken
+    }
+
+    /// The stored dedicated credential, resolved, or nil when there is none.
+    private func currentDedicated() -> ResolvedCredential? {
+        Keychain.readOwnCredentials().map { ResolvedCredential(credentials: $0, source: .dedicated) }
     }
 
     /// Adopts a token the user pasted in, from `claude setup-token`.
     ///
     /// No expiry is known for it, so one is assumed far enough out that it never drives a
-    /// refresh; a 401 is what retires it. Nothing here touches Claude Code's item.
+    /// refresh; a 401 is what ends it. Nothing here touches Claude Code's item.
     ///
     /// Returns what was actually stored, which is not what was passed in: a token copied out of a
     /// terminal arrives with a trailing newline, and the caller validates by spending it. Handing
@@ -219,9 +250,9 @@ public actor CredentialStore {
             subscriptionType: nil,
             rateLimitTier: nil)
         try Keychain.storeOwnCredentials(credentials)
+        unsavedRenewal = nil
         let resolved = ResolvedCredential(credentials: credentials, source: .dedicated)
         cached = resolved
-        needsAuthorization = false
         return resolved
     }
 
@@ -246,9 +277,9 @@ public actor CredentialStore {
         let credentials = OAuthSignIn.credentials(
             from: tokens, clientID: TokenRefresher.defaultClientID)
         try Keychain.storeOwnCredentials(credentials)
+        unsavedRenewal = nil
         let resolved = ResolvedCredential(credentials: credentials, source: .dedicated)
         cached = resolved
-        needsAuthorization = false
         return resolved
     }
 
@@ -265,8 +296,27 @@ public actor CredentialStore {
         return token
     }
 
+    /// The dedicated credential as it stands, so a caller about to replace it can put it back.
+    public func dedicatedSnapshot() -> ClaudeCredentials? {
+        unsavedRenewal ?? Keychain.readOwnCredentials()
+    }
+
+    /// Puts back a credential taken with `dedicatedSnapshot`, or removes the item when there was
+    /// none. Used when a replacement turns out not to work: a failed sign-in must not cost the
+    /// user the one they already had.
+    public func restoreDedicated(_ previous: ClaudeCredentials?) {
+        unsavedRenewal = nil
+        if cached?.source == .dedicated { cached = nil }
+        if let previous {
+            try? Keychain.storeOwnCredentials(previous)
+        } else {
+            Keychain.deleteOwnCredentials()
+        }
+    }
+
     /// Forgets the dedicated token and falls back to reading Claude Code's item.
     public func forgetDedicatedToken() {
+        unsavedRenewal = nil
         Keychain.deleteOwnCredentials()
         if cached?.source == .dedicated { cached = nil }
     }

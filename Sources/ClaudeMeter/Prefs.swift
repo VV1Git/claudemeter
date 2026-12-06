@@ -69,8 +69,10 @@ public enum Prefs {
 
         /// `Bool`, default true, for the meter of a per-model limit such as Fable's. Keyed by the
         /// display name the API gives the limit, since the set of them is the API's to change.
+        /// Lower-cased, so a casing change in the API's display name keeps the setting, the same
+        /// way the menu bar's per-model choice matches it.
         public static func modelLimitVisibilityKey(_ name: String) -> String {
-            "showModelLimit.\(name)"
+            "showModelLimit.\(name.lowercased())"
         }
 
         /// Matches the section's own header in the panel, so the checkbox names what it hides.
@@ -217,13 +219,6 @@ public enum Prefs {
     /// falls back to `Prefs.Default` and clamps to the range the UI offers, so a hand-edited
     /// plist or a stale key cannot produce a setting the app has no sane behaviour for.
     public enum Current {
-        public static func menuBarFormat(_ defaults: UserDefaults = .standard) -> MenuBarFormat {
-            guard let raw = defaults.string(forKey: Prefs.menuBarFormat),
-                  let format = MenuBarFormat(rawValue: raw)
-            else { return Default.menuBarFormat }
-            return format
-        }
-
         public static func activeGapMinutes(_ defaults: UserDefaults = .standard) -> Int {
             let raw = defaults.object(forKey: Prefs.activeGapMinutes) as? Int
                 ?? Default.activeGapMinutes

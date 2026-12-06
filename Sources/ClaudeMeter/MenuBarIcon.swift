@@ -25,7 +25,7 @@ public enum MenuBarIcon {
     /// Symbol name drawn to the right of the ring, for a reading that has stopped being live.
     public static func image(
         percent: Double?, severity: Severity, showsCapDot: Bool, badge: String? = nil,
-        label: String = WindowKind.fiveHour.longLabel
+        label: String
     ) -> NSImage {
         let key = Key(
             percent: percent.map { Int(min(100, max(0, $0)).rounded()) },
