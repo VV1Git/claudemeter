@@ -481,13 +481,7 @@ struct PanelView: View {
             // as the all-models one above. No projection: the API reports them only in `limits[]`,
             // with no window to measure a pace from.
             ForEach(model.snapshot?.scopedWeeklyLimits ?? [], id: \.scopeLabel) { limit in
-                MeterRow(
-                    title: "\(WindowKind.sevenDay.longLabel) · \(limit.scopeLabel ?? "Model")",
-                    percent: limit.percent,
-                    severity: limit.severity,
-                    resetsAt: limit.resetsAt,
-                    projection: nil,
-                    now: now)
+                ModelLimitMeter(limit: limit, now: now)
             }
 
             if model.snapshot?.extraUsage?.spendLimitReached == true {
@@ -1418,6 +1412,35 @@ extension PanelView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(help)
             .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// A per-model limit's meter, titled by the model alone ("Fable"), and hidden when Settings has
+/// turned it off. Its own view because `@AppStorage` takes its key at initialisation, and the key
+/// depends on which model the limit is for.
+private struct ModelLimitMeter: View {
+    let limit: RateLimit
+    let now: Date
+    @AppStorage private var isVisible: Bool
+
+    init(limit: RateLimit, now: Date) {
+        self.limit = limit
+        self.now = now
+        _isVisible = AppStorage(
+            wrappedValue: Prefs.Default.sectionVisible,
+            Prefs.PanelSectionKind.modelLimitVisibilityKey(limit.scopeLabel ?? ""))
+    }
+
+    var body: some View {
+        if isVisible {
+            MeterRow(
+                title: limit.scopeLabel ?? "Model",
+                percent: limit.percent,
+                severity: limit.severity,
+                resetsAt: limit.resetsAt,
+                projection: nil,
+                now: now)
         }
     }
 }

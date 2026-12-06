@@ -552,7 +552,7 @@ public enum MenuBarSource: Equatable, Hashable, Sendable {
         switch self {
         case .automatic: "Automatic   (5-hour, or weekly on plans without one)"
         case .weekly: "Weekly   (all models)"
-        case .model(let name): "\(name)   (its own weekly limit)"
+        case .model(let name): name
         }
     }
 }

@@ -285,7 +285,7 @@ import UsageCore
 
     /// Everything the menu bar item draws, for whichever limit it has been told to follow.
     public struct MenuBarReading {
-        /// How the limit is named aloud: "5-hour", "Weekly", "Fable weekly".
+        /// How the limit is named aloud: "5-hour", "Weekly", "Fable".
         public let label: String
         public let percent: Double?
         public let resetsAt: Date?
@@ -302,7 +302,7 @@ import UsageCore
             // A per-model cap has no top-level window and so no projection: it shows its
             // percentage and reset, and the pace format degrades to the percentage alone.
             return MenuBarReading(
-                label: "\(limit.scopeLabel ?? name) weekly", percent: limit.percent,
+                label: limit.scopeLabel ?? name, percent: limit.percent,
                 resetsAt: limit.resetsAt, projectedAtReset: nil, severity: limit.severity,
                 willCapEarly: false)
         }

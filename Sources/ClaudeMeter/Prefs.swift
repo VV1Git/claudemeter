@@ -67,6 +67,12 @@ public enum Prefs {
         /// the panel it always did.
         public var visibilityKey: String { "showSection.\(rawValue)" }
 
+        /// `Bool`, default true, for the meter of a per-model limit such as Fable's. Keyed by the
+        /// display name the API gives the limit, since the set of them is the API's to change.
+        public static func modelLimitVisibilityKey(_ name: String) -> String {
+            "showModelLimit.\(name)"
+        }
+
         /// Matches the section's own header in the panel, so the checkbox names what it hides.
         public var title: String {
             switch self {

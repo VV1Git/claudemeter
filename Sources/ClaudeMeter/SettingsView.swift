@@ -93,6 +93,16 @@ struct SettingsView: View {
         }
     }
 
+    /// The per-model limits the latest reading carries, such as Fable's, each of which gets a
+    /// meter under the weekly one and a checkbox here.
+    private var modelLimitNames: [String] {
+        var names: [String] = []
+        for limit in model?.snapshot?.scopedWeeklyLimits ?? [] {
+            if let name = limit.scopeLabel, !names.contains(name) { names.append(name) }
+        }
+        return names
+    }
+
     /// Automatic and Weekly, then one entry per per-model limit in the latest reading. The saved
     /// choice is kept on the list even when the reading lacks it, so the picker never shows
     /// nothing selected.
@@ -114,8 +124,13 @@ struct SettingsView: View {
     /// are what the panel gets opened for.
     private var panelSection: some View {
         Section {
+            ForEach(modelLimitNames, id: \.self) { name in
+                SectionToggle(
+                    title: name,
+                    key: Prefs.PanelSectionKind.modelLimitVisibilityKey(name))
+            }
             ForEach(Prefs.PanelSectionKind.allCases, id: \.rawValue) { kind in
-                SectionToggle(kind: kind)
+                SectionToggle(title: kind.title, key: kind.visibilityKey)
             }
             note("Hidden sections are left out of the panel entirely, header and all.")
         } header: {
@@ -628,16 +643,16 @@ struct SettingsView: View {
 /// A checkbox bound to one section's visibility key. Its own view because `@AppStorage` takes its
 /// key at initialisation, and `ForEach` is what supplies the key.
 private struct SectionToggle: View {
-    let kind: Prefs.PanelSectionKind
+    let title: String
     @AppStorage private var isVisible: Bool
 
-    init(kind: Prefs.PanelSectionKind) {
-        self.kind = kind
-        _isVisible = AppStorage(wrappedValue: Prefs.Default.sectionVisible, kind.visibilityKey)
+    init(title: String, key: String) {
+        self.title = title
+        _isVisible = AppStorage(wrappedValue: Prefs.Default.sectionVisible, key)
     }
 
     var body: some View {
-        Toggle(kind.title, isOn: $isVisible)
+        Toggle(title, isOn: $isVisible)
             .toggleStyle(.checkbox)
     }
 }
