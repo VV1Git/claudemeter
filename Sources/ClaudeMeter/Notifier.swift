@@ -2,7 +2,8 @@ import Foundation
 import UserNotifications
 import UsageCore
 
-/// Threshold and pace alerts for the two limit windows.
+/// Threshold and pace alerts for the two limit windows, and threshold alerts for each model's own
+/// weekly limit (Fable's, say).
 ///
 /// Authorisation is requested only from `requestAuthorization()`, and only the settings toggle
 /// calls that, so a default install — notifications off — never raises a system permission prompt.
@@ -59,7 +60,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Called after a poll updates the projections. Posts at most one notification per window
     /// instance, however many polls that window survives.
-    func evaluate(fiveHour: Projection?, sevenDay: Projection?, now: Date = Date()) {
+    func evaluate(
+        fiveHour: Projection?, sevenDay: Projection?, modelLimits: [RateLimit],
+        now: Date = Date()
+    ) {
         guard isEnabled, let center = Self.center else { return }
         installDelegate(on: center)
 
@@ -70,10 +74,23 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         var live = Self.unexpired(stored, now: now)
 
         for projection in [fiveHour, sevenDay].compactMap({ $0 }) {
-            guard !Self.holdsKey(live, kind: projection.kind),
+            let id = projection.kind.rawValue
+            guard !Self.holdsKey(live, id: id),
                 let alert = alerts(for: projection, now: now).first
             else { continue }
-            let key = Self.key(kind: projection.kind, stamp: stamp(for: projection, now: now))
+            let key = Self.key(id: id, stamp: stamp(for: projection, now: now))
+            live.insert(key)
+            post(alert, key: key, on: center)
+        }
+
+        // A model's own limit has no window to fit a pace from, so it gets the threshold alert
+        // only. It is a separate cap from the all-models weekly one, and can run out first.
+        for limit in modelLimits {
+            guard let name = limit.scopeLabel else { continue }
+            let id = Self.modelPrefix + name.lowercased()
+            guard !Self.holdsKey(live, id: id), let alert = alert(for: limit, name: name, now: now)
+            else { continue }
+            let key = Self.key(id: id, stamp: stamp(for: limit, now: now))
             live.insert(key)
             post(alert, key: key, on: center)
         }
@@ -123,6 +140,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         return alerts
     }
 
+    private func alert(for limit: RateLimit, name: String, now: Date) -> Alert? {
+        guard limit.percent.isFinite else { return nil }
+        let percent = Int(min(max(limit.percent, 0), 999).rounded())
+        guard percent >= thresholdPercent else { return nil }
+        let resetClause = limit.resetsAt.map {
+            "Resets in " + MenuBarLabelText.compactDuration(until: $0, now: now) + "."
+        } ?? "No reset time reported."
+        return Alert(
+            title: "\(name) limit at \(percent)%",
+            body: "\(name) has its own weekly limit, separate from the all-models one. "
+                + resetClause)
+    }
+
     private func rateText(_ percentPerHour: Double) -> String {
         let magnitude = abs(percentPerHour)
         let formatted = magnitude >= 10
@@ -142,16 +172,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     ///
     /// The stored stamp is the reset the user was told about, so the suppression lapses precisely
     /// when that window is over and a genuinely new window can alert again.
-    private static func key(kind: WindowKind, stamp: Date) -> String {
-        "\(kind.rawValue)|\(Int(stamp.timeIntervalSince1970.rounded()))"
+    ///
+    /// The identity is the window kind's raw value (`fiveHour`, `sevenDay`), as it always was, or
+    /// `model:<name>` for a model's own limit, lower-cased so a casing change in the API's
+    /// display name does not alert twice.
+    private static func key(id: String, stamp: Date) -> String {
+        "\(id)|\(Int(stamp.timeIntervalSince1970.rounded()))"
     }
 
-    private static func parse(_ key: String) -> (kind: WindowKind, stamp: Double)? {
+    private static let modelPrefix = "model:"
+
+    private static func parse(_ key: String) -> (id: String, stamp: Double)? {
         let parts = key.split(separator: "|")
-        guard parts.count == 2, let kind = WindowKind(rawValue: String(parts[0])),
-            let stamp = Double(parts[1])
+        guard parts.count == 2, let stamp = Double(parts[1]) else { return nil }
+        let id = String(parts[0])
+        guard WindowKind(rawValue: id) != nil
+            || (id.hasPrefix(modelPrefix) && id.count > modelPrefix.count)
         else { return nil }
-        return (kind, stamp)
+        return (id, stamp)
     }
 
     /// Keys whose window has not reset yet. Unparseable keys are dropped rather than kept, so a
@@ -164,8 +202,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private static func holdsKey(_ keys: Set<String>, kind: WindowKind) -> Bool {
-        keys.contains { parse($0)?.kind == kind }
+    private static func holdsKey(_ keys: Set<String>, id: String) -> Bool {
+        keys.contains { parse($0)?.id == id }
     }
 
     /// The reset this alert is about. A window with no reset time — or one whose reported reset
@@ -178,6 +216,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 min(projection.kind.nominalDuration, Self.unknownResetCooldown))
         }
         return min(resetsAt, now.addingTimeInterval(projection.kind.nominalDuration * 2))
+    }
+
+    /// The same rule for a model's own limit, which is weekly.
+    private func stamp(for limit: RateLimit, now: Date) -> Date {
+        let length = WindowKind.sevenDay.nominalDuration
+        guard let resetsAt = limit.resetsAt, resetsAt > now else {
+            return now.addingTimeInterval(min(length, Self.unknownResetCooldown))
+        }
+        return min(resetsAt, now.addingTimeInterval(length * 2))
     }
 
     // MARK: - Delivery

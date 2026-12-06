@@ -375,7 +375,7 @@ defaults; nothing here is sent anywhere.
 | Credentials | Sign In with Claude | Signs in through your browser and gives ClaudeMeter a credential of its own, or forgets one already set. Optional, and the way to stop the Keychain prompts. |
 | Credentials | Token from `claude setup-token` | The older route, behind a disclosure. Works, but carries nothing to renew itself with. |
 | Alerts | Notify me when a limit is running out | Master switch for notifications. Off by default. |
-| Alerts | Alert at N% of the 5-hour or weekly limit (50–99, steps of 5) | Threshold crossing that triggers an alert. Per-model limits are not alerted on. |
+| Alerts | Alert at N% of any limit (50–99, steps of 5) | Threshold crossing that triggers an alert, for the 5-hour and weekly windows and for each model's own limit such as Fable's. A model's own limit gets only this alert; it has no forecast to warn of running out early. |
 | Startup | Launch ClaudeMeter at login | Registers or unregisters the app as a login item. |
 
 A few of these behave in ways worth knowing.

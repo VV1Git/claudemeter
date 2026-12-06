@@ -203,8 +203,9 @@ struct SettingsView: View {
                 .onChange(of: notificationsEnabled) { notificationsToggled() }
 
             Stepper(value: $notifyThresholdPercent, in: Prefs.notifyThresholdRange, step: 5) {
-                // Named, because per-model limits such as Fable's are shown but not alerted on.
-                Text(verbatim: "Alert at \(notifyThresholdPercent)% of the 5-hour or weekly limit")
+                // "Any limit": the 5-hour and weekly windows, and each model's own limit such as
+                // Fable's.
+                Text(verbatim: "Alert at \(notifyThresholdPercent)% of any limit")
                     .monospacedDigit()
             }
             .disabled(!notificationsEnabled)

@@ -734,7 +734,9 @@ import UsageCore
         // aggregates but never the utilization an alert is about. `Notifier` no-ops unless the
         // user turned notifications on, and it keys fired alerts by `resetsAt`, so re-evaluating
         // every poll cannot re-notify for the same window.
-        Notifier.shared.evaluate(fiveHour: fiveHourProjection, sevenDay: sevenDayProjection, now: now)
+        Notifier.shared.evaluate(
+            fiveHour: fiveHourProjection, sevenDay: sevenDayProjection,
+            modelLimits: snapshot?.namedScopedWeeklyLimits ?? [], now: now)
     }
 
     /// A credential state, rather than a transport failure: no request was made, so there is
