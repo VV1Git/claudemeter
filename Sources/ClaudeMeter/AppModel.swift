@@ -316,6 +316,18 @@ import UsageCore
     /// Today's bucket from the 30-day series, for the stats grid.
     public var today: DailyStat? { daily.last }
 
+    /// The last seven days including today, summed from the same series as `today` so the two
+    /// can never disagree about what a day held. Dated by its first day.
+    public var lastSevenDays: DailyStat? {
+        let week = daily.suffix(7)
+        guard let first = week.first else { return nil }
+        return DailyStat(
+            day: first.day,
+            tokens: week.reduce(TokenCounts()) { $0 + $1.tokens },
+            costEquivalent: week.reduce(0) { $0 + $1.costEquivalent },
+            messageCount: week.reduce(0) { $0 + $1.messageCount })
+    }
+
     /// The cadence the app is actually polling at, in seconds. Starts at whichever is slower of the
     /// user's setting and the interval last learned, widens on a 429, narrows after a sustained
     /// clean run down to the setting, and persists across launches so a limit learned today is not

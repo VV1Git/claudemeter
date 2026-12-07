@@ -39,6 +39,9 @@ public enum Prefs {
     /// groups run to around 250pt together on a panel that has to fit under the menu bar, and
     /// shipping them open would mean the panel only gets smaller after three clicks.
     public static let expandedToday = "expandedToday"
+    /// `Bool`. Default false, for the same reason as `expandedToday`: the same four tiles over a
+    /// longer span.
+    public static let expandedLastSevenDays = "expandedLastSevenDays"
     /// `Bool`. Default false — a lifetime cache-hit ratio moves so slowly that a reader who saw it
     /// last week has seen this week's value.
     public static let expandedAllRecorded = "expandedAllRecorded"
@@ -60,6 +63,7 @@ public enum Prefs {
         case hours
         case daily
         case today
+        case lastSevenDays
         case allRecorded
         case headroom
 
@@ -84,6 +88,7 @@ public enum Prefs {
             case .hours: "When you work"
             case .daily: "Last 30 days"
             case .today: "Today"
+            case .lastSevenDays: "Last 7 days"
             case .allRecorded: "All recorded activity"
             case .headroom: "Headroom"
             }
@@ -122,6 +127,7 @@ public enum Prefs {
         public static let expandedDaily = false
         public static let expandedHours = false
         public static let expandedToday = false
+        public static let expandedLastSevenDays = false
         public static let expandedAllRecorded = false
         public static let expandedHeadroom = false
         public static let panelWide = false
@@ -201,6 +207,7 @@ public enum Prefs {
             expandedDaily: Default.expandedDaily,
             expandedHours: Default.expandedHours,
             expandedToday: Default.expandedToday,
+            expandedLastSevenDays: Default.expandedLastSevenDays,
             expandedAllRecorded: Default.expandedAllRecorded,
             expandedHeadroom: Default.expandedHeadroom,
             panelWide: Default.panelWide,

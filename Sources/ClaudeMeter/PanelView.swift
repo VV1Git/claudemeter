@@ -33,6 +33,8 @@ struct PanelView: View {
     /// exist — collapsing them costs no new rows, where a single "Stats" wrapper would have to add
     /// a header the panel does not have today or drop three that carry the period each grid covers.
     @AppStorage(Prefs.expandedToday) private var expandedToday = Prefs.Default.expandedToday
+    @AppStorage(Prefs.expandedLastSevenDays) private var expandedLastSevenDays = Prefs.Default
+        .expandedLastSevenDays
     @AppStorage(Prefs.expandedAllRecorded) private var expandedAllRecorded = Prefs.Default
         .expandedAllRecorded
     @AppStorage(Prefs.expandedHeadroom) private var expandedHeadroom = Prefs.Default
@@ -55,6 +57,8 @@ struct PanelView: View {
     @AppStorage(Prefs.PanelSectionKind.daily.visibilityKey) private var showDaily =
         Prefs.Default.sectionVisible
     @AppStorage(Prefs.PanelSectionKind.today.visibilityKey) private var showToday =
+        Prefs.Default.sectionVisible
+    @AppStorage(Prefs.PanelSectionKind.lastSevenDays.visibilityKey) private var showLastSevenDays =
         Prefs.Default.sectionVisible
     @AppStorage(Prefs.PanelSectionKind.allRecorded.visibilityKey) private var showAllRecorded =
         Prefs.Default.sectionVisible
@@ -442,7 +446,7 @@ struct PanelView: View {
     /// Whether `stats` will draw. With no events it shows its own "reading" or "nothing found"
     /// note, which is worth a divider whatever is hidden.
     private var showsStats: Bool {
-        model.eventCount == 0 || showToday || showAllRecorded || showsHeadroom
+        model.eventCount == 0 || showToday || showLastSevenDays || showAllRecorded || showsHeadroom
     }
 
     /// The headroom group's own gate, shared so `showsStats` cannot disagree with it.
@@ -851,41 +855,18 @@ struct PanelView: View {
             // directly above them in `lightSections`.
             VStack(alignment: .leading, spacing: 8) {
                 if showToday {
-                    PanelSection(
-                        title: "Today", isExpanded: $expandedToday,
-                        total: model.today.map {
-                            Self.figure(tokens: $0.tokens, cost: $0.costEquivalent)
-                        }
-                    ) {
-                        grid(columns: 2) {
-                            StatTile(
-                                label: "Tokens in",
-                                value: UsageNumberFormat.tokens(
-                                    (model.today?.tokens).map {
-                                        $0.input + $0.cacheRead + $0.cacheCreate
-                                    } ?? 0),
-                                help: "Everything sent: fresh input plus cache reads and cache writes. "
-                                    + "Cache reads usually dominate and bill at a tenth of the input "
-                                    + "rate.")
-                            StatTile(
-                                label: "Tokens out",
-                                value: UsageNumberFormat.tokens(model.today?.tokens.output ?? 0),
-                                help: "Generated tokens. A small fraction of the volume and a large "
-                                    + "fraction of the cost — output bills at five times the input "
-                                    + "rate.")
-                            StatTile(
-                                label: "Sessions",
-                                value: "\(sessionsToday)",
-                                help: "Stretches of work that started today. One transcript session "
-                                    + "counts more than once if it was picked up again after a pause "
-                                    + "longer than the active-gap setting.")
-                            StatTile(
-                                label: "Cost equiv",
-                                value: UsageNumberFormat.cost(model.today?.costEquivalent ?? 0),
-                                help: "Equivalent spend at published API rates. A subscription is not "
-                                    + "billed per token, so this is never a bill.")
-                        }
-                    }
+                    periodSection(
+                        title: "Today", isExpanded: $expandedToday, stat: model.today,
+                        sessions: sessionsToday,
+                        sessionsHelp: "Stretches of work that started today.")
+                }
+
+                if showLastSevenDays {
+                    periodSection(
+                        title: "Last 7 days", isExpanded: $expandedLastSevenDays,
+                        stat: model.lastSevenDays, sessions: sessionsLastSevenDays,
+                        sessionsHelp: "Stretches of work that started in the last seven days, "
+                            + "today included.")
                 }
 
                 if showAllRecorded {
@@ -942,6 +923,53 @@ struct PanelView: View {
         ) {
             content()
         }
+    }
+
+    /// The four tiles shared by Today and Last 7 days, which differ only in the span summed.
+    private func periodSection(
+        title: String, isExpanded: Binding<Bool>, stat: DailyStat?, sessions: Int,
+        sessionsHelp: String
+    ) -> some View {
+        PanelSection(
+            title: title, isExpanded: isExpanded,
+            total: stat.map { Self.figure(tokens: $0.tokens, cost: $0.costEquivalent) }
+        ) {
+            grid(columns: 2) {
+                StatTile(
+                    label: "Tokens in",
+                    value: UsageNumberFormat.tokens(
+                        stat.map { $0.tokens.input + $0.tokens.cacheRead + $0.tokens.cacheCreate }
+                            ?? 0),
+                    help: "Everything sent: fresh input plus cache reads and cache writes. "
+                        + "Cache reads usually dominate and bill at a tenth of the input "
+                        + "rate.")
+                StatTile(
+                    label: "Tokens out",
+                    value: UsageNumberFormat.tokens(stat?.tokens.output ?? 0),
+                    help: "Generated tokens. A small fraction of the volume and a large "
+                        + "fraction of the cost — output bills at five times the input "
+                        + "rate.")
+                StatTile(
+                    label: "Sessions",
+                    value: "\(sessions)",
+                    help: sessionsHelp + " One transcript session counts more than once if it "
+                        + "was picked up again after a pause longer than the active-gap setting.")
+                StatTile(
+                    label: "Cost equiv",
+                    value: UsageNumberFormat.cost(stat?.costEquivalent ?? 0),
+                    help: "Equivalent spend at published API rates. A subscription is not "
+                        + "billed per token, so this is never a bill.")
+            }
+        }
+    }
+
+    /// Sessions that started on any of the last seven calendar days, today included — the same
+    /// span `AppModel.lastSevenDays` sums.
+    private var sessionsLastSevenDays: Int {
+        let calendar = Calendar.current
+        guard let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now))
+        else { return 0 }
+        return model.sessions.filter { $0.start >= start }.count
     }
 
     /// `AppModel` publishes no per-day session count, so this is counted here rather than adding
