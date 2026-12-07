@@ -22,10 +22,15 @@ public struct ModelRate: Sendable, Equatable {
 
     public let inputPerMTok: Double
     public let outputPerMTok: Double
+    /// A published cache-read rate that breaks from `cacheReadMultiple`. The 5.5-generation
+    /// models (Opus 5.5, Sonnet 5.5, Fable 5.2) cut cache reads below 0.1× input, so a
+    /// derived rate would overprice the cache reads that dominate most usage.
+    private let cacheReadOverride: Double?
 
-    public init(inputPerMTok: Double, outputPerMTok: Double) {
+    public init(inputPerMTok: Double, outputPerMTok: Double, cacheReadPerMTok: Double? = nil) {
         self.inputPerMTok = inputPerMTok
         self.outputPerMTok = outputPerMTok
+        self.cacheReadOverride = cacheReadPerMTok
     }
 
     /// Cache write with the 5-minute TTL: 1.25× the base input rate.
@@ -34,8 +39,8 @@ public struct ModelRate: Sendable, Equatable {
     /// Cache write with the 1-hour TTL: 2× the base input rate.
     public var cacheWrite1hPerMTok: Double { inputPerMTok * Self.cacheWrite1hMultiple }
 
-    /// Cache read: 0.1× the base input rate.
-    public var cacheReadPerMTok: Double { inputPerMTok * Self.cacheReadMultiple }
+    /// Cache read: the published rate where one is set, else 0.1× the base input rate.
+    public var cacheReadPerMTok: Double { cacheReadOverride ?? inputPerMTok * Self.cacheReadMultiple }
 }
 
 // MARK: - Pricing
@@ -65,7 +70,17 @@ public enum Pricing {
     private static let sonnet5Intro = ModelRate(inputPerMTok: 2.00, outputPerMTok: 10.00)
 
     /// Standard published rates, per million tokens.
+    ///
+    /// Claude Haiku 5.5 is listed at its rate for prompts up to 100K tokens; longer prompts
+    /// bill at $0.50 / $2.50, which this per-model table can't express, so those read low.
     private static let standardRates: [String: ModelRate] = [
+        "claude-fable-5-2": ModelRate(inputPerMTok: 8.00, outputPerMTok: 40.00, cacheReadPerMTok: 0.20),
+        "claude-mythos-5-2": ModelRate(inputPerMTok: 8.00, outputPerMTok: 40.00, cacheReadPerMTok: 0.20),
+        "claude-fable-5-1": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00),
+        "claude-mythos-5-1": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00),
+        "claude-opus-5-5": ModelRate(inputPerMTok: 4.00, outputPerMTok: 20.00, cacheReadPerMTok: 0.20),
+        "claude-sonnet-5-5": ModelRate(inputPerMTok: 2.00, outputPerMTok: 10.00, cacheReadPerMTok: 0.10),
+        "claude-haiku-5-5": ModelRate(inputPerMTok: 0.10, outputPerMTok: 0.50),
         "claude-opus-5": ModelRate(inputPerMTok: 5.00, outputPerMTok: 25.00),
         "claude-opus-4-8": ModelRate(inputPerMTok: 5.00, outputPerMTok: 25.00),
         "claude-opus-4-7": ModelRate(inputPerMTok: 5.00, outputPerMTok: 25.00),

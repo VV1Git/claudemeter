@@ -57,6 +57,26 @@ struct PricingTests {
             == ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00))
     }
 
+    @Test("The 5.5 generation and Fable / Mythos 5.1–5.2 are priced")
+    func latestModelRates() throws {
+        let cases: [(String, Double, Double, Double)] = [
+            ("claude-opus-5-5", 4.00, 20.00, 0.20),
+            ("claude-sonnet-5-5", 2.00, 10.00, 0.10),
+            ("claude-haiku-5-5", 0.10, 0.50, 0.01),
+            ("claude-fable-5-2", 8.00, 40.00, 0.20),
+            ("claude-mythos-5-2", 8.00, 40.00, 0.20),
+            ("claude-fable-5-1", 10.00, 50.00, 1.00),
+            ("claude-mythos-5-1", 10.00, 50.00, 1.00),
+        ]
+        for (model, input, output, cacheRead) in cases {
+            let rate = try #require(Pricing.rate(for: model, on: Self.afterIntro), "\(model)")
+            #expect(rate.inputPerMTok == input, "\(model) input")
+            #expect(rate.outputPerMTok == output, "\(model) output")
+            #expect(abs(rate.cacheReadPerMTok - cacheRead) < Self.cents, "\(model) cache read")
+            #expect(Pricing.cost(TokenCounts(output: 1_000_000), model: model, on: Self.afterIntro) == output)
+        }
+    }
+
     // MARK: - Sonnet 5 introductory window
 
     @Test("Sonnet 5 is 2.00 / 10.00 through 2026-08-31 and 3.00 / 15.00 from 2026-09-01")
