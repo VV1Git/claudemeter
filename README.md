@@ -213,13 +213,15 @@ somewhere this app cannot see.
 Every dollar figure in the app is what the same tokens would cost at Anthropic's published API
 rates, which is the only way to compare usage across models, and each is rendered with a leading `~`
 (a non-zero amount under a cent shows as `<$0.01` instead)
-to say so. Events are priced at the rate in force at their own timestamp, so a session that predates
-the end of an introductory pricing window keeps the rate that applied then. The panel's cost-side
+to say so. Events are priced at the rate in force at their own timestamp, so a price
+change would not reach back into sessions that predate it. The panel's cost-side
 split is summed from per-field costs computed the same way — each event's own timestamp, one field at
 a time — rather than by re-pricing pooled totals, which is what keeps the four rows summing to the
-total beside them once a rate has lapsed. Only the input and output rates per model are published; the
+total beside them if a rate changes. Only the input and output rates per model are published; the
 cache rates are derived from the input rate (1.25× for a 5-minute cache write, 2× for a 1-hour write,
-0.1× for a cache read), so a model's numbers cannot drift out of agreement with each other.
+0.1× for a cache read), so a model's numbers cannot drift out of agreement with each other. The
+exception is the cache-read rate of newer models, which is published below 0.1× and listed as such.
+A model missing from the table counts as $0 until its price is added.
 
 ## The credential model
 
@@ -709,7 +711,7 @@ marked as approximate in the UI, for the same reason the cost figures are.
 ## Tests
 
 `make test` runs the `UsageCore` suites with swift-testing: dedup and incremental-scan behaviour,
-aggregate rollups, pricing including the introductory-window boundary, reset detection and the
+aggregate rollups, pricing, reset detection and the
 burn-rate fit, sample-store persistence and its damage recovery, credential parsing, endpoint
 decoding, and the menu bar string. The decoding suite runs against two synthetic payloads shaped like
 the real response rather than captured traffic: a full one and a sparse one. Both carry top-level keys

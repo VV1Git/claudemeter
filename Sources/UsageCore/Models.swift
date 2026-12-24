@@ -425,7 +425,7 @@ public struct UsageHours: Sendable, Equatable {
 /// Computed where the event timestamps still exist, because each field bills at a different
 /// multiple of the model's input rate *and* the rate itself can change over time. Pricing an
 /// already-pooled total at one date is what made an earlier version of the panel's breakdown stop
-/// summing to the total beside it once an introductory rate lapsed.
+/// summing to the total beside it once a rate changed.
 public struct FieldCosts: Sendable, Equatable {
     public var input: Double
     public var cacheRead: Double

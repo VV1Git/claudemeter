@@ -389,7 +389,7 @@ private func newYorkCalendar() throws -> Calendar { try calendar("America/New_Yo
     #expect(split[0].messageCount == 2)
     #expect(split[0].tokens.total == 1_200_000)
     #expect(isClose(split[0].costEquivalent, 10.0))  // 1M in at $5 + 200k out at $25/MTok
-    #expect(isClose(split[1].costEquivalent, 3.0))  // post-intro Sonnet 5 input rate
+    #expect(isClose(split[1].costEquivalent, 2.0))
     #expect(isClose(split[2].costEquivalent, 0.1))
     #expect(split[0].displayName == "Opus 5")
 }
@@ -476,46 +476,25 @@ private func newYorkCalendar() throws -> Calendar { try calendar("America/New_Yo
         Aggregates.cacheHitRatio(from: [makeEvent(at: t0, tokens: TokenCounts(output: 5_000))]) == 0)
 }
 
-@Test func costsUseTheRateInForceWhenTheTokensWereSpent() throws {
-    let july = try #require(ISO8601.date(from: "2026-07-15T12:00:00.000Z"))
-    let september = try #require(ISO8601.date(from: "2026-09-15T12:00:00.000Z"))
-    let events = [
-        makeEvent(at: july, model: "claude-sonnet-5", tokens: TokenCounts(input: 1_000_000)),
-        makeEvent(at: september, model: "claude-sonnet-5", tokens: TokenCounts(input: 1_000_000)),
-    ]
-
-    // Introductory pricing is a window over when the tokens were spent, not a property of the
-    // report date: one Sonnet 5 bucket, $2/MTok inside the window and $3/MTok after it.
-    let split = Aggregates.modelSplit(from: events, now: september + minutes(10))
-    #expect(split.count == 1)
-    #expect(isClose(split[0].costEquivalent, 5.0))
-
-    let julyOnly = Aggregates.sessions(from: [events[0]], idleGap: minutes(10), now: september)
-    #expect(isClose(try #require(julyOnly.first).costEquivalent, 2.0))
-}
-
 // MARK: - Per-field costs
 
 /// The panel shows a cost breakdown next to the total, so the parts must sum to the whole.
 ///
-/// The regression this guards: pricing the pooled per-model totals at "now" instead of at each
-/// event's own timestamp. That agrees with `costEquivalent` only while every event happens to fall
-/// under the same rate as today, so it passes for as long as no rate has lapsed and then silently
-/// stops adding up. Sonnet 5's introductory window makes that testable — these events straddle it.
-@Test func fieldCostsSumToCostEquivalentAcrossARateChange() throws {
-    let duringIntro = try #require(ISO8601.date(from: "2026-08-15T12:00:00.000Z"))
-    let afterIntro = try #require(ISO8601.date(from: "2026-09-15T12:00:00.000Z"))
+/// Uses a model whose cache-read rate is published separately, so the parts only add up if the
+/// per-field split and the total read the same rate.
+@Test func fieldCostsSumToCostEquivalent() throws {
+    let stamp = try #require(ISO8601.date(from: "2026-12-15T12:00:00.000Z"))
     let counts = TokenCounts(
         input: 1_000, output: 2_000, cacheCreate: 4_000, cacheRead: 8_000,
         cacheCreate5m: 1_000, cacheCreate1h: 3_000)
 
-    let events = [duringIntro, afterIntro].enumerated().map { index, stamp in
+    let events = (0..<2).map { index in
         UsageEvent(
             key: "k\(index)", timestamp: stamp, sessionId: "s", cwd: "/Users/x/p",
-            model: "claude-sonnet-5", effort: nil, isSidechain: false, tokens: counts)
+            model: "claude-opus-5-6", effort: nil, isSidechain: false, tokens: counts)
     }
 
-    let split = Aggregates.modelSplit(from: events, now: afterIntro.addingTimeInterval(3_600))
+    let split = Aggregates.modelSplit(from: events, now: stamp.addingTimeInterval(3_600))
     let usage = try #require(split.first)
 
     // Every field is represented, so the total is a real sum rather than one dominant term.
@@ -524,16 +503,4 @@ private func newYorkCalendar() throws -> Calendar { try calendar("America/New_Yo
     #expect(usage.fieldCosts.cacheWrite > 0)
     #expect(usage.fieldCosts.output > 0)
     #expect(isClose(usage.fieldCosts.total, usage.costEquivalent))
-
-    // And the rate really did change between the two events, so this is not a vacuous pass: the
-    // same tokens priced entirely after the window cost strictly more than the straddling pair.
-    let bothAfter = events.map {
-        UsageEvent(
-            key: $0.key + "b", timestamp: afterIntro, sessionId: "s", cwd: "/Users/x/p",
-            model: "claude-sonnet-5", effort: nil, isSidechain: false, tokens: $0.tokens)
-    }
-    let laterSplit = try #require(
-        Aggregates.modelSplit(from: bothAfter, now: afterIntro.addingTimeInterval(3_600)).first)
-    #expect(laterSplit.costEquivalent > usage.costEquivalent)
-    #expect(isClose(laterSplit.fieldCosts.total, laterSplit.costEquivalent))
 }

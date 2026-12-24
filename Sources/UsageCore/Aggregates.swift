@@ -78,8 +78,8 @@ public enum Aggregates {
         var tokensByModel: [String: Int] = [:]
         for event in segment {
             tokens += event.tokens
-            // Priced at the moment the tokens were spent, so a session that predates the end
-            // of Sonnet 5's introductory window keeps the rate that was in force then.
+            // Priced at the moment the tokens were spent, so a price change never reaches back
+            // into sessions that predate it.
             cost += Pricing.cost(event.tokens, model: event.model, on: event.timestamp)
             tokensByModel[event.model, default: 0] += event.tokens.total
         }

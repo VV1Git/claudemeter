@@ -22,8 +22,8 @@ public struct ModelRate: Sendable, Equatable {
 
     public let inputPerMTok: Double
     public let outputPerMTok: Double
-    /// A published cache-read rate that breaks from `cacheReadMultiple`. The 5.5-generation
-    /// models (Opus 5.5, Sonnet 5.5, Fable 5.2) cut cache reads below 0.1× input, so a
+    /// A published cache-read rate that breaks from `cacheReadMultiple`. Opus and Sonnet from
+    /// 5.5 on, and Fable and Mythos from 5.1 on, cut cache reads below 0.1× input, so a
     /// derived rate would overprice the cache reads that dominate most usage.
     private let cacheReadOverride: Double?
 
@@ -51,24 +51,6 @@ public struct ModelRate: Sendable, Equatable {
 /// equivalent spend at published API rates, which is the only figure that makes usage
 /// across models comparable.
 public enum Pricing {
-    /// Sonnet 5 introductory pricing ends at the end of this day (inclusive).
-    public static let sonnet5IntroEnd: Date = ISO8601.date(from: "2026-08-31T23:59:59Z")!
-
-    /// First instant of standard Sonnet 5 pricing, derived from `sonnet5IntroEnd` so the
-    /// two can never disagree. Compared with `<` rather than testing `<= sonnet5IntroEnd`
-    /// so that any instant on 2026-08-31 stays inside the window: transcript timestamps
-    /// carry milliseconds, so `2026-08-31T23:59:59.500Z` is a real value that a `<=`
-    /// against the 23:59:59 boundary would misprice.
-    private static let sonnet5IntroCutoff: Date = sonnet5IntroEnd.addingTimeInterval(1)
-
-    /// The introductory rate is the *base* input rate while the window is open, so the cache
-    /// multiples hang off $2.00 and not off the standard $3.00 — cache reads bill at $0.20/MTok,
-    /// 5-minute writes at $2.50, 1-hour writes at $4.00. Checked against the published tables
-    /// rather than assumed, because it is the single largest lever on the figure this app
-    /// shows: deriving the cache rates from the standard price instead would move a corpus
-    /// dominated by Sonnet 5 cache reads by roughly a sixth.
-    private static let sonnet5Intro = ModelRate(inputPerMTok: 2.00, outputPerMTok: 10.00)
-
     /// Standard published rates, per million tokens.
     ///
     /// Claude Haiku 5.5 is listed at its rate for prompts up to 100K tokens; longer prompts
@@ -76,8 +58,10 @@ public enum Pricing {
     private static let standardRates: [String: ModelRate] = [
         "claude-fable-5-2": ModelRate(inputPerMTok: 8.00, outputPerMTok: 40.00, cacheReadPerMTok: 0.20),
         "claude-mythos-5-2": ModelRate(inputPerMTok: 8.00, outputPerMTok: 40.00, cacheReadPerMTok: 0.20),
-        "claude-fable-5-1": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00),
-        "claude-mythos-5-1": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00),
+        "claude-fable-5-1": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00, cacheReadPerMTok: 0.25),
+        "claude-mythos-5-1": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00, cacheReadPerMTok: 0.25),
+        "claude-opus-5-6": ModelRate(inputPerMTok: 4.00, outputPerMTok: 20.00, cacheReadPerMTok: 0.20),
+        "claude-sonnet-5-6": ModelRate(inputPerMTok: 2.00, outputPerMTok: 10.00, cacheReadPerMTok: 0.10),
         "claude-opus-5-5": ModelRate(inputPerMTok: 4.00, outputPerMTok: 20.00, cacheReadPerMTok: 0.20),
         "claude-sonnet-5-5": ModelRate(inputPerMTok: 2.00, outputPerMTok: 10.00, cacheReadPerMTok: 0.10),
         "claude-haiku-5-5": ModelRate(inputPerMTok: 0.10, outputPerMTok: 0.50),
@@ -85,7 +69,8 @@ public enum Pricing {
         "claude-opus-4-8": ModelRate(inputPerMTok: 5.00, outputPerMTok: 25.00),
         "claude-opus-4-7": ModelRate(inputPerMTok: 5.00, outputPerMTok: 25.00),
         "claude-opus-4-6": ModelRate(inputPerMTok: 5.00, outputPerMTok: 25.00),
-        "claude-sonnet-5": ModelRate(inputPerMTok: 3.00, outputPerMTok: 15.00),
+        // Launched as introductory pricing; the rise to $3 / $15 on 2026-09-01 was cancelled.
+        "claude-sonnet-5": ModelRate(inputPerMTok: 2.00, outputPerMTok: 10.00),
         "claude-sonnet-4-6": ModelRate(inputPerMTok: 3.00, outputPerMTok: 15.00),
         "claude-haiku-4-5": ModelRate(inputPerMTok: 1.00, outputPerMTok: 5.00),
         "claude-fable-5": ModelRate(inputPerMTok: 10.00, outputPerMTok: 50.00),
@@ -95,14 +80,10 @@ public enum Pricing {
 
     /// `nil` for `<synthetic>` and unrecognised ids.
     ///
-    /// `date` matters because introductory pricing is a window, not a property of the
-    /// model: historical events must be costed at the rate in force when they happened.
+    /// `date` is when the tokens were spent, so that a price change can be applied to the events
+    /// after it without repricing history. No listed model has changed price, so it is unread.
     public static func rate(for model: String, on date: Date) -> ModelRate? {
-        let id = canonical(model)
-        if id == "claude-sonnet-5", date < sonnet5IntroCutoff {
-            return sonnet5Intro
-        }
-        return standardRates[id]
+        standardRates[canonical(model)]
     }
 
     /// A model id with any dated alias suffix removed: `claude-opus-4-5-20251101` keys the
