@@ -43,7 +43,12 @@ struct PanelView: View {
     /// Whether the panel is in its two-column form. Maintained by `settleLayout()` from measured
     /// height rather than from which sections are open, and persisted only as a seed: see
     /// `Prefs.panelWide`.
-    @AppStorage(Prefs.panelWide) private var isWide = Prefs.Default.panelWide
+    @AppStorage(Prefs.panelWide) private var storedWide = Prefs.Default.panelWide
+
+    /// The form actually drawn. "Last 30 days" is the whole of the second column, so with it hidden
+    /// there is no wide form, whatever was stored: a hidden breakdown measures zero, which
+    /// `stackedHeight` reads as "not measured yet", and the panel stayed wide around nothing.
+    private var isWide: Bool { storedWide && showDaily }
 
     /// Which sections Settings has left on. Hidden sections are dropped outright, header and all.
     @AppStorage(Prefs.PanelSectionKind.fiveHourChart.visibilityKey) private var showFiveHourChart =
@@ -99,6 +104,10 @@ struct PanelView: View {
     /// Both comparisons carry the band on the side that keeps the current form; see
     /// `PanelLayout.hysteresis`.
     private func settleLayout() {
+        guard showDaily else {
+            if storedWide { storedWide = false }
+            return
+        }
         let stacked = stackedContentHeight
         guard stacked > 0 else { return }
         let wanted = PanelLayout.wantsWide(
@@ -107,7 +116,7 @@ struct PanelView: View {
         // Guarded rather than assigned every pass: this runs on each frame of a section's open
         // animation, and `@AppStorage` writes through to `UserDefaults` whether or not the value
         // moved.
-        if wanted != isWide { isWide = wanted }
+        if wanted != storedWide { storedWide = wanted }
     }
 
     /// What the second column buys: the shorter block moves up beside the taller one instead of
@@ -384,8 +393,7 @@ struct PanelView: View {
 
                     // Narrow, the breakdown simply carries on down the same column.
                     // Left out entirely when hidden, not drawn empty: an empty block still takes a
-                    // spacing slot in this stack. Its height probe goes with it, and the
-                    // preference falls back to a zero daily height, which keeps the panel narrow.
+                    // spacing slot in this stack.
                     if !isWide, showDaily {
                         Divider()
                         dailySection

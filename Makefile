@@ -70,9 +70,11 @@ run: app
 	@pkill -x $(APP_NAME) 2>/dev/null || true
 	open "$(APP)"
 
+## Moved rather than copied: a second bundle left in dist/ shows up in Spotlight as another copy
+## of the app.
 install: app
 	rm -rf "/Applications/$(APP_NAME).app"
-	cp -R "$(APP)" /Applications/
+	mv "$(APP)" /Applications/
 	@echo "Installed to /Applications/$(APP_NAME).app"
 
 uninstall:
